@@ -1,0 +1,14 @@
+names:
+- Fire
+- Smoke
+nc: 2
+path: c:\Users\vinug\Downloads\FireDetection-main\datasets
+roboflow:
+  license: MIT
+  project: fire-smoke-zjqzo
+  url: https://universe.roboflow.com/object-detection-yxxz2/fire-smoke-zjqzo/dataset/1
+  version: 1
+  workspace: object-detection-yxxz2
+test: test/images
+train: train/images
+val: valid/images
