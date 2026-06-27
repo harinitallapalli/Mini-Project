@@ -5,6 +5,7 @@ import {
   LineChart, Line
 } from "recharts";
 import { useEffect, useState } from "react";
+import { fetchAnalytics } from "@/lib/api";
 
 export const Route = createFileRoute("/reports")({
   head: () => ({ meta: [{ title: "Reports & Analytics · PredictSafe Fire & Smoke Monitor" }] }),
@@ -48,11 +49,8 @@ function ReportsPage() {
 
   const fetchReportsData = async () => {
     try {
-      const res = await fetch("http://localhost:8000/api/analytics");
-      if (res.ok) {
-        const payload = await res.json();
-        setData(payload);
-      }
+      const payload = await fetchAnalytics();
+      setData(payload);
     } catch (err) {
       console.error("Error fetching reports data:", err);
     } finally {

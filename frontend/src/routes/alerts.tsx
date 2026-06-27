@@ -3,9 +3,10 @@ import { Eye, Download, Trash2, Filter, Flame, Cloud, Search } from "lucide-reac
 import { useState, useEffect } from "react";
 import { cameras } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
+import { fetchDetections, connectWebSocket } from "@/lib/api";
 
 export const Route = createFileRoute("/alerts")({
-  head: () => ({ meta: [{ title: "Alerts History · PredictSafe Fire & Smoke Monitor" }] }),
+  head: () => ({ meta: [{ title: "Alerts History · PredictSafe" }] }),
   component: AlertsPage,
 });
 
@@ -19,6 +20,7 @@ interface DetectionLog {
   growth_rate: number;
   timestamp: string;
   screenshot_path: string;
+  camera: string;
 }
 
 function AlertsPage() {
@@ -27,45 +29,36 @@ function AlertsPage() {
   const [cam, setCam] = useState("all");
   const [q, setQ] = useState("");
 
-  const fetchAlerts = async () => {
+  const fetchAlertsData = async () => {
     try {
-      const res = await fetch("http://localhost:8000/api/detections?limit=150");
-      if (res.ok) {
-        const data = await res.json();
-        setAlerts(data);
-      }
+      const data = await fetchDetections(150);
+      setAlerts(data);
     } catch (err) {
       console.error("Error loading detections history:", err);
     }
   };
 
   useEffect(() => {
-    fetchAlerts();
+    fetchAlertsData();
 
     // Setup live socket updates
-    const ws = new WebSocket("ws://localhost:8000/api/ws");
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.event === "detection_update") {
-          // If there is an active alert logged, refetch history to update the table immediately
-          if (payload.data.risk !== "SAFE") {
-            fetchAlerts();
-          }
+    const ws = connectWebSocket((payload) => {
+      if (payload.event === "detection_update") {
+        // If there is an active alert logged, refetch history to update the table immediately
+        if (payload.data.risk !== "SAFE") {
+          fetchAlertsData();
         }
-      } catch (err) {
-        console.error("Error on WebSocket update inside alerts page:", err);
       }
-    };
+    });
 
     return () => {
-      ws.close();
+      if (ws) ws.close();
     };
   }, []);
 
   const filtered = alerts.filter((a) => {
     const formattedId = `ALT-${a.id.toString().padStart(5, "0")}`;
-    const cameraStr = "CAM-01 · Warehouse A";
+    const cameraStr = a.camera || "CAM-01 · Warehouse A";
     
     const matchesType = type === "all" || a.type.toLowerCase() === type;
     const matchesCamera = cam === "all" || cameraStr === cam;
@@ -119,10 +112,7 @@ function AlertsPage() {
                 const dateObj = new Date(a.timestamp);
                 const dateStr = isNaN(dateObj.getTime()) ? "N/A" : dateObj.toLocaleDateString();
                 const timeStr = isNaN(dateObj.getTime()) ? "N/A" : dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-                const cameraStr = "CAM-01 · Warehouse A";
-                const fallbackThumbnail = a.type === "fire"
-                  ? "https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70"
-                  : "https://images.unsplash.com/photo-1561121290-c4f5b9c6a5fc?w=600&h=400&fit=crop&q=70";
+                const cameraStr = a.camera || "CAM-01 · Warehouse A";
                 
                 return (
                   <tr key={a.id} className="transition-colors hover:bg-muted/30">
@@ -141,7 +131,7 @@ function AlertsPage() {
                     <td className="px-4 py-3 text-muted-foreground">{dateStr}</td>
                     <td className="px-4 py-3 text-muted-foreground">{timeStr}</td>
                     <td className="px-4 py-3">
-                      <img src={a.screenshot_path || fallbackThumbnail} alt="" className="h-10 w-16 rounded object-cover shadow-card" />
+                      <img src={a.screenshot_path || ""} alt="" className="h-10 w-16 rounded object-cover shadow-card" />
                     </td>
                     <td className="px-4 py-3 font-mono">{a.severity}/100</td>
                     <td className="px-4 py-3">
@@ -156,7 +146,7 @@ function AlertsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
                         <a 
-                          href={a.screenshot_path || fallbackThumbnail} 
+                          href={a.screenshot_path || ""} 
                           target="_blank" 
                           rel="noreferrer"
                           className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"

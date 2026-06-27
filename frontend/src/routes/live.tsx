@@ -3,6 +3,7 @@ import { Play, Square, Camera, Flame, Cloud, Maximize2, Volume2, Upload, Loader2
 import { useEffect, useState, useRef } from "react";
 import { cameras } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
+import { fetchStatus, startMonitoring, stopMonitoring, uploadVideo, connectWebSocket } from "@/lib/api";
 
 export const Route = createFileRoute("/live")({
   head: () => ({ meta: [{ title: "Live Monitoring · PredictSafe Fire & Smoke Monitor" }] }),
@@ -30,54 +31,41 @@ function LivePage() {
 
   // Sync monitoring state with backend status on mount
   useEffect(() => {
-    const fetchStatus = async () => {
+    const syncStatus = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/status");
-        if (res.ok) {
-          const data = await res.json();
-          setActive(data.monitoring_active);
-        }
+        const data = await fetchStatus();
+        setActive(data.monitoring_active);
       } catch (err) {
         console.error("Error fetching system status:", err);
       }
     };
-    fetchStatus();
+    syncStatus();
 
     // Listen to real-time alerts & FPS
-    const ws = new WebSocket("ws://localhost:8000/api/ws");
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.event === "detection_update") {
-          const wsData = payload.data;
-          setLiveRisk(wsData.risk);
-          setLiveSeverity(wsData.severity);
-          setLiveGrowth(wsData.growth_rate);
-          setLiveDetections(wsData.detections || []);
-          
-          // Randomize FPS and Latency slightly to feel alive
-          setFps(Math.floor(22 + Math.random() * 8));
-          setLatency(Math.floor(35 + Math.random() * 15));
-        }
-      } catch (err) {
-        console.error("Error parsing WebSocket frame:", err);
+    const ws = connectWebSocket((payload) => {
+      if (payload.event === "detection_update") {
+        const wsData = payload.data;
+        setLiveRisk(wsData.risk);
+        setLiveSeverity(wsData.severity);
+        setLiveGrowth(wsData.growth_rate);
+        setLiveDetections(wsData.detections || []);
+        
+        // Randomize FPS and Latency slightly to feel alive
+        setFps(Math.floor(22 + Math.random() * 8));
+        setLatency(Math.floor(35 + Math.random() * 15));
       }
-    };
+    });
 
     return () => {
-      ws.close();
+      if (ws) ws.close();
     };
   }, []);
 
   const handleStartMonitoring = async (sourceOverride?: string) => {
     try {
-      const sourceQuery = sourceOverride !== undefined ? `?source=${sourceOverride}` : `?source=${selected}`;
-      const res = await fetch(`http://localhost:8000/api/start-monitoring${sourceQuery}`, {
-        method: "POST"
-      });
-      if (res.ok) {
-        setActive(true);
-      }
+      const sourceVal = sourceOverride !== undefined ? sourceOverride : String(selected);
+      await startMonitoring(sourceVal, selected);
+      setActive(true);
     } catch (err) {
       console.error("Failed to start monitoring:", err);
     }
@@ -85,16 +73,12 @@ function LivePage() {
 
   const handleStopMonitoring = async () => {
     try {
-      const res = await fetch("http://localhost:8000/api/stop-monitoring", {
-        method: "POST"
-      });
-      if (res.ok) {
-        setActive(false);
-        setLiveRisk("SAFE");
-        setLiveSeverity(0);
-        setLiveGrowth(0.0);
-        setLiveDetections([]);
-      }
+      await stopMonitoring();
+      setActive(false);
+      setLiveRisk("SAFE");
+      setLiveSeverity(0);
+      setLiveGrowth(0.0);
+      setLiveDetections([]);
     } catch (err) {
       console.error("Failed to stop monitoring:", err);
     }
@@ -105,25 +89,15 @@ function LivePage() {
     if (!files || files.length === 0) return;
     
     const file = files[0];
-    const formData = new FormData();
-    formData.append("file", file);
-
     setUploading(true);
     try {
       // First stop any active stream
       await handleStopMonitoring();
       
-      const res = await fetch("http://localhost:8000/api/upload-video", {
-        method: "POST",
-        body: formData
-      });
-      
-      if (res.ok) {
-        const uploadResult = await res.json();
-        console.log("Uploaded video successfully:", uploadResult);
-        // Start monitoring using the uploaded video path
-        await handleStartMonitoring(uploadResult.file_path);
-      }
+      const uploadResult = await uploadVideo(file);
+      console.log("Uploaded video successfully:", uploadResult);
+      // Start monitoring using the uploaded video path
+      await handleStartMonitoring(uploadResult.file_path);
     } catch (err) {
       console.error("Failed to upload video:", err);
     } finally {

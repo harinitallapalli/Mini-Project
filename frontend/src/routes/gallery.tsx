@@ -2,9 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Eye, Download, Flame, Cloud, Images } from "lucide-react";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { fetchScreenshots, connectWebSocket } from "@/lib/api";
 
 export const Route = createFileRoute("/gallery")({
-  head: () => ({ meta: [{ title: "Screenshots Gallery · PredictSafe Fire & Smoke Monitor" }] }),
+  head: () => ({ meta: [{ title: "Screenshots Gallery · PredictSafe" }] }),
   component: GalleryPage,
 });
 
@@ -15,6 +16,7 @@ interface ScreenshotItem {
   date: string;
   time: string;
   type: string;
+  camera: string;
 }
 
 function GalleryPage() {
@@ -22,13 +24,10 @@ function GalleryPage() {
   const [items, setItems] = useState<ScreenshotItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchScreenshots = async () => {
+  const fetchScreenshotsData = async () => {
     try {
-      const res = await fetch("http://localhost:8000/api/screenshots");
-      if (res.ok) {
-        const data = await res.json();
-        setItems(data);
-      }
+      const data = await fetchScreenshots();
+      setItems(data);
     } catch (err) {
       console.error("Error loading screenshots gallery:", err);
     } finally {
@@ -37,26 +36,20 @@ function GalleryPage() {
   };
 
   useEffect(() => {
-    fetchScreenshots();
+    fetchScreenshotsData();
 
     // Listen to real-time events to refresh gallery when a new screenshot is saved
-    const ws = new WebSocket("ws://localhost:8000/api/ws");
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.event === "detection_update") {
-          // If detection is active, a screenshot might have been saved. Refresh list.
-          if (payload.data.risk !== "SAFE") {
-            fetchScreenshots();
-          }
+    const ws = connectWebSocket((payload) => {
+      if (payload.event === "detection_update") {
+        // If detection is active, a screenshot might have been saved. Refresh list.
+        if (payload.data.risk !== "SAFE") {
+          fetchScreenshotsData();
         }
-      } catch (err) {
-        console.error("Error updating screenshot gallery on WS frame:", err);
       }
-    };
+    });
 
     return () => {
-      ws.close();
+      if (ws) ws.close();
     };
   }, []);
 
@@ -120,7 +113,7 @@ function GalleryPage() {
                 </div>
               </div>
               <div className="p-3">
-                <div className="truncate text-sm font-medium">CAM-01 · Warehouse A</div>
+                <div className="truncate text-sm font-medium">{a.camera || "Unknown Camera"}</div>
                 <div className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
                   <span className="font-mono text-[10px]">{a.filename.substring(0, 15)}...</span>
                   <span>{a.date} · {a.time}</span>

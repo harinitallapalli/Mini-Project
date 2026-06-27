@@ -4,7 +4,7 @@ import { Save, SlidersHorizontal, Camera, Bell, Cog } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/settings")({
-  head: () => ({ meta: [{ title: "Settings · Fire & Smoke Monitor" }] }),
+  head: () => ({ meta: [{ title: "Settings · PredictSafe" }] }),
   component: SettingsPage,
 });
 
@@ -78,7 +78,7 @@ function SettingsPage() {
             <div className="space-y-4">
               <h2 className="font-semibold">General</h2>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="System Name"><input className={inputCls} defaultValue="Fire & Smoke Monitor" /></Field>
+                <Field label="System Name"><input className={inputCls} defaultValue="PredictSafe" /></Field>
                 <Field label="Organization"><input className={inputCls} defaultValue="Acme Industrial Co." /></Field>
                 <Field label="Timezone">
                   <select className={inputCls}><option>UTC+00:00 London</option><option>UTC-05:00 New York</option><option>UTC+05:30 Mumbai</option></select>

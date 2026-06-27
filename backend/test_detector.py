@@ -1,7 +1,9 @@
 import os
+# pyrefly: ignore [missing-import]
 import cv2
 import argparse
 import json
+# pyrefly: ignore [missing-import]
 from ultralytics import YOLO
 
 def test_image(model, image_path, output_dir):

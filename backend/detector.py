@@ -1,9 +1,11 @@
 import os
+# pyrefly: ignore [missing-import]
 import cv2
 import time
 import glob
 import random
 from datetime import datetime
+# pyrefly: ignore [missing-import]
 from ultralytics import YOLO
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,7 +14,7 @@ from backend.growth_tracker import GrowthTracker
 from backend.risk_engine import calculate_risk
 from backend.database import add_detection
 
-class FireDetector:
+class FireSmokeDetector:
     def __init__(self, model_path: str = None):
         backend_dir = os.path.dirname(os.path.abspath(__file__))
         if model_path is None:
@@ -29,13 +31,18 @@ class FireDetector:
         self.video_source = 0  # 0 for webcam, or path to video
         self.cap = None
         
+        # Camera tracking
+        self.current_camera = "CAM-01 · Warehouse A"
+        
         # State
         self.current_risk = "SAFE"
         self.current_severity = 0
         self.current_growth_rate = 0.0
         self.current_detections = []
+        self.detections = []
         self.last_screenshot_time = 0.0
         self.screenshot_cooldown = 5.0 # Seconds between screenshots to avoid disk flooding
+        self.current_frame = None
         
         # Paths
         self.screenshots_dir = os.path.join(backend_dir, "screenshots")
@@ -53,19 +60,217 @@ class FireDetector:
     def set_source(self, source):
         self.video_source = source
 
-    def start_monitoring(self):
+    def start_monitoring(self, source=None):
+        """Start detection from camera or video file"""
+        if self.is_monitoring:
+            return
+        
         self.is_monitoring = True
-        self.growth_tracker.reset()
-        self.current_risk = "SAFE"
-        self.current_severity = 0
-        self.current_growth_rate = 0.0
-        self.current_detections = []
+        import threading
+        
+        # source: 0 = webcam, or path to video file
+        cap = cv2.VideoCapture(source or self.video_source or 0)
+        
+        thread = threading.Thread(
+            target=self._detection_loop, 
+            args=(cap,), 
+            daemon=True
+        )
+        thread.start()
+
+    def _detection_loop(self, cap):
+        """Main detection loop - runs in background thread (headless-safe)"""
+        frame_count = 0
+        
+        while self.is_monitoring:
+            ret, frame = cap.read()
+            if not ret:
+                # Loop video file from beginning instead of stopping
+                if hasattr(cap, 'get'):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+                else:
+                    break
+            
+            frame_count += 1
+            self.current_frame = frame.copy()
+            
+            # Run YOLO every 3 frames (for speed)
+            if frame_count % 3 == 0:
+                try:
+                    results = self.model(frame, verbose=False)
+                    
+                    detections_list = []
+                    has_fire = False
+                    has_smoke = False
+                    max_confidence = 0.0
+                    fire_area = 0.0
+
+                    for result in results:
+                        boxes = result.boxes
+                        
+                        for box in boxes:
+                            x1, y1, x2, y2 = box.xyxy[0]
+                            confidence = float(box.conf[0])
+                            class_id = int(box.cls[0])
+                            class_name = result.names[class_id]
+                            
+                            if confidence > 0.5:
+                                area = int((x2 - x1) * (y2 - y1))
+                                
+                                if class_name.lower() == 'fire':
+                                    has_fire = True
+                                    fire_area += area
+                                elif class_name.lower() == 'smoke':
+                                    has_smoke = True
+
+                                if confidence > max_confidence:
+                                    max_confidence = confidence
+
+                                detections_list.append({
+                                    'class': class_name,
+                                    'confidence': round(confidence, 2),
+                                    'bbox': [int(x1), int(y1), int(x2), int(y2)]
+                                })
+                                
+                                # Draw bounding box on frame (BGR: fire=red, smoke=orange)
+                                color = (0, 0, 255) if class_name.lower() == 'fire' else (0, 165, 255)
+                                cv2.rectangle(frame, (int(x1), int(y1)),
+                                              (int(x2), int(y2)), color, 2)
+                                text = f'{class_name} {confidence:.2f}'
+                                (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+                                cv2.rectangle(frame, (int(x1), int(y1) - 20),
+                                              (int(x1) + tw, int(y1)), color, -1)
+                                cv2.putText(frame, text, (int(x1), int(y1) - 5),
+                                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+
+                    self.current_detections = detections_list
+
+                    # Update risk/severity
+                    from backend.risk_engine import calculate_risk
+                    growth_rate = self.growth_tracker.update_area(fire_area) if has_fire else 0.0
+                    self.current_growth_rate = growth_rate
+                    risk_info = calculate_risk(
+                        has_fire=has_fire,
+                        has_smoke=has_smoke,
+                        confidence=max_confidence,
+                        fire_area=fire_area,
+                        smoke_area=0.0,
+                        growth_rate=growth_rate
+                    )
+                    self.current_risk = risk_info["risk"]
+                    self.current_severity = risk_info["severity"]
+
+                    # Save annotated frame to current_frame for streaming
+                    self.current_frame = frame.copy()
+
+                    # Persist detection to DB if fire/smoke found (with cooldown)
+                    now_time = time.time()
+                    if (has_fire or has_smoke) and (
+                        now_time - self.last_screenshot_time > self.screenshot_cooldown
+                    ):
+                        self.last_screenshot_time = now_time
+                        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+                        det_label = "fire" if has_fire else "smoke"
+                        screenshot_filename = f"{timestamp_str}_{det_label}.jpg"
+                        static_screenshot_path = os.path.join(
+                            self.static_screenshots_dir, screenshot_filename
+                        )
+                        cv2.imwrite(static_screenshot_path, frame)
+                        db_thumbnail_url = (
+                            f"http://localhost:8000/static/screenshots/{screenshot_filename}"
+                        )
+                        add_detection(
+                            det_type=det_label,
+                            confidence=max_confidence,
+                            risk_level=self.current_risk,
+                            severity=self.current_severity,
+                            fire_area=fire_area,
+                            growth_rate=growth_rate,
+                            screenshot_path=db_thumbnail_url,
+                            camera=self.current_camera
+                        )
+
+                except Exception as e:
+                    print(f"YOLO error in _detection_loop: {e}")
+        
+        cap.release()
+        self.is_monitoring = False
 
     def stop_monitoring(self):
+        """Stop detection"""
         self.is_monitoring = False
-        if self.cap:
-            self.cap.release()
-            self.cap = None
+
+    def save_detection(self, detection, frame):
+        """Save detection to database and screenshot"""
+        from backend.database import save_detection as db_save
+        
+        # Calculate risk
+        risk_level = self.calculate_risk(detection)
+        severity = self.calculate_severity(detection)
+        
+        # Save screenshot
+        screenshot_path = self.capture_screenshot(frame)
+        
+        # Save to database
+        db_save({
+            'det_type': detection['type'],
+            'confidence': detection['confidence'],
+            'risk_level': risk_level,
+            'severity': severity,
+            'screenshot_path': screenshot_path,
+        })
+        
+        # Save to state list
+        self.detections.append({
+            **detection,
+            'risk_level': risk_level,
+            'severity': severity,
+            'screenshot_path': screenshot_path,
+        })
+
+    def calculate_risk(self, detection):
+        """Calculate current risk level"""
+        severity = self.calculate_severity(detection)
+        if severity == 0:
+            return "SAFE"
+        elif severity < 30:
+            return "WARNING"
+        elif severity < 70:
+            return "DANGER"
+        else:
+            return "CRITICAL"
+
+    def calculate_severity(self, detection):
+        """Get severity score based on detection area and confidence"""
+        confidence = detection.get('confidence', 0.5)
+        class_name = detection.get('type', 'unknown')
+        
+        if class_name.lower() == 'fire':
+            base = 50
+        elif class_name.lower() == 'smoke':
+            base = 20
+        else:
+            base = 10
+            
+        area_factor = min(detection.get('area', 0) / 10000.0, 1.0) * 30
+        severity = base + (confidence * 20) + area_factor
+        return min(int(severity), 100)
+
+    def capture_screenshot(self, frame):
+        """Save screenshot and return its URL path"""
+        import cv2
+        import os
+        from datetime import datetime
+        
+        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        screenshot_filename = f"{timestamp_str}_alert.jpg"
+        
+        static_screenshot_path = os.path.join(self.static_screenshots_dir, screenshot_filename)
+        cv2.imwrite(static_screenshot_path, frame)
+        return f"http://localhost:8000/static/screenshots/{screenshot_filename}"
 
     def generate_frames(self):
         """
@@ -237,7 +442,8 @@ class FireDetector:
                     severity=self.current_severity,
                     fire_area=fire_area,
                     growth_rate=current_growth_rate,
-                    screenshot_path=db_thumbnail_url
+                    screenshot_path=db_thumbnail_url,
+                    camera=self.current_camera
                 )
 
             # Draw HUD Overlays on Frame
