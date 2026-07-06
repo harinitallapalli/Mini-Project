@@ -27,15 +27,25 @@ class FireDetector:
         
         self.is_monitoring = False
         self.video_source = 0  # 0 for webcam, or path to video
+        self.camera_id = 1
+        self.camera_name = "Kitchen"
         self.cap = None
         
         # State
         self.current_risk = "SAFE"
         self.current_severity = 0
+        self.current_hazard_probability = 0.0
+        self.current_smoke_size = "NONE"
+        self.current_smoke_density = "NONE"
+        self.current_spread_trend = "STABLE"
         self.current_growth_rate = 0.0
         self.current_detections = []
         self.last_screenshot_time = 0.0
         self.screenshot_cooldown = 5.0 # Seconds between screenshots to avoid disk flooding
+        
+        # Smoke Intelligence State
+        self.smoke_detected_consecutive_frames = 0
+        self.smoke_start_time = 0.0
         
         # Paths
         self.screenshots_dir = os.path.join(backend_dir, "screenshots")
@@ -53,13 +63,27 @@ class FireDetector:
     def set_source(self, source):
         self.video_source = source
 
+    def set_camera(self, camera_id: int, camera_name: str, source):
+        self.camera_id = camera_id
+        self.camera_name = camera_name
+        self.video_source = source
+        if self.is_monitoring:
+            self.stop_monitoring()
+            self.start_monitoring()
+
     def start_monitoring(self):
         self.is_monitoring = True
         self.growth_tracker.reset()
         self.current_risk = "SAFE"
         self.current_severity = 0
+        self.current_hazard_probability = 0.0
+        self.current_smoke_size = "NONE"
+        self.current_smoke_density = "NONE"
+        self.current_spread_trend = "STABLE"
         self.current_growth_rate = 0.0
         self.current_detections = []
+        self.smoke_detected_consecutive_frames = 0
+        self.smoke_start_time = 0.0
 
     def stop_monitoring(self):
         self.is_monitoring = False
@@ -78,10 +102,16 @@ class FireDetector:
         
         # Attempt to open video capture
         use_simulation = False
-        if isinstance(self.video_source, int) or os.path.exists(str(self.video_source)):
-            self.cap = cv2.VideoCapture(self.video_source)
+        
+        # Determine source
+        source = self.video_source
+        if isinstance(source, str) and source.isdigit():
+            source = int(source)
+
+        if isinstance(source, int) or (isinstance(source, str) and os.path.exists(source)):
+            self.cap = cv2.VideoCapture(source)
             if not self.cap.isOpened():
-                print(f"Could not open video source {self.video_source}. Falling back to simulation mode.")
+                print(f"Could not open video source {source}. Falling back to simulation mode.")
                 use_simulation = True
         else:
             use_simulation = True
@@ -112,8 +142,6 @@ class FireDetector:
                     time.sleep(0.3)
                 else:
                     # Create black frame
-                    frame = bytearray(640 * 480 * 3)
-                    # format as numpy array
                     import numpy as np
                     frame = np.zeros((480, 640, 3), dtype=np.uint8)
                     cv2.putText(frame, "No Camera/Dataset Found", (120, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
@@ -134,7 +162,6 @@ class FireDetector:
                 continue
 
             # Run YOLO Inference
-            # classes=[0,1] is Fire and Smoke
             results = self.model(frame, verbose=False)[0]
             
             has_fire = False
@@ -187,32 +214,51 @@ class FireDetector:
                 cv2.rectangle(frame, (x1, y1 - 20), (x1 + txt_w, y1), color, -1)
                 cv2.putText(frame, text, (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
-            # Update growth rate if fire is detected
-            current_growth_rate = 0.0
-            if has_fire:
-                current_growth_rate = self.growth_tracker.update_area(fire_area)
-            else:
-                self.growth_tracker.update_area(0.0)
-                
-            self.current_growth_rate = current_growth_rate
+            # Update growth tracking
+            growth_info = self.growth_tracker.update_areas(fire_area, smoke_area)
+            self.current_growth_rate = growth_info["fire_growth"] if has_fire else growth_info["smoke_growth"]
             self.current_detections = detections_list
 
-            # Evaluate risk and severity
+            # Track smoke intelligence temporal metrics
+            if has_smoke:
+                self.smoke_detected_consecutive_frames += 1
+                if self.smoke_start_time == 0.0:
+                    self.smoke_start_time = time.time()
+                smoke_duration = time.time() - self.smoke_start_time
+            else:
+                self.smoke_detected_consecutive_frames = 0
+                self.smoke_start_time = 0.0
+                smoke_duration = 0.0
+
+            # Evaluate risk and severity via the Hazard Engine
             risk_info = calculate_risk(
                 has_fire=has_fire,
                 has_smoke=has_smoke,
                 confidence=max_confidence,
                 fire_area=fire_area,
                 smoke_area=smoke_area,
-                growth_rate=current_growth_rate
+                growth_rate=growth_info["fire_growth"],
+                smoke_persistence=self.smoke_detected_consecutive_frames,
+                smoke_duration=smoke_duration
             )
             
             self.current_risk = risk_info["risk"]
             self.current_severity = risk_info["severity"]
+            self.current_hazard_probability = risk_info["hazard_probability"]
+            self.current_smoke_size = risk_info["smoke_size"]
+            self.current_smoke_density = risk_info["smoke_density"]
+            self.current_spread_trend = growth_info["spread_trend"]
 
-            # Save screenshot when Fire or Smoke is detected and cooldown is over
+            # Save screenshot conditions:
+            # 1. Fire or Smoke detected
+            # 2. Risk becomes DANGER or CRITICAL
+            # 3. Growth rate exceeds 15%
+            should_save = (has_fire or has_smoke) or \
+                          (self.current_risk in ("DANGER", "CRITICAL")) or \
+                          (growth_info["fire_growth"] > 15.0)
+
             now_time = time.time()
-            if (has_fire or has_smoke) and (now_time - self.last_screenshot_time > self.screenshot_cooldown):
+            if should_save and (now_time - self.last_screenshot_time > self.screenshot_cooldown):
                 self.last_screenshot_time = now_time
                 timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
                 det_label = "fire" if has_fire else "smoke"
@@ -227,25 +273,31 @@ class FireDetector:
                 
                 print(f"Screenshot captured and saved to: {screenshot_path}")
                 
-                # Log detection to database
-                # Save static path web-relative url for frontend consumption
+                # Log detection to SQLite database with expanded analytics payload
                 db_thumbnail_url = f"http://localhost:8000/static/screenshots/{screenshot_filename}"
                 add_detection(
+                    camera_id=self.camera_id,
+                    camera_name=self.camera_name,
                     det_type=det_label,
                     confidence=max_confidence,
                     risk_level=self.current_risk,
                     severity=self.current_severity,
                     fire_area=fire_area,
-                    growth_rate=current_growth_rate,
-                    screenshot_path=db_thumbnail_url
+                    smoke_area=smoke_area,
+                    growth_rate=self.current_growth_rate,
+                    screenshot_path=db_thumbnail_url,
+                    smoke_size=self.current_smoke_size,
+                    smoke_density=self.current_smoke_density,
+                    smoke_persistence=self.smoke_detected_consecutive_frames,
+                    smoke_duration=round(smoke_duration, 2),
+                    hazard_probability=self.current_hazard_probability,
+                    spread_trend=self.current_spread_trend
                 )
 
-            # Draw HUD Overlays on Frame
-            # Dark backing banner for status text
-            cv2.rectangle(frame, (0, 0), (280, 80), (30, 30, 30), -1)
-            cv2.rectangle(frame, (0, 0), (280, 80), (100, 100, 100), 1)
+            # Draw Premium HUD Overlays on Frame
+            cv2.rectangle(frame, (0, 0), (320, 110), (30, 30, 30), -1)
+            cv2.rectangle(frame, (0, 0), (320, 110), (100, 100, 100), 1)
             
-            # Text badges for HUD
             risk_colors = {
                 "SAFE": (0, 255, 0),
                 "WARNING": (0, 165, 255),
@@ -253,9 +305,10 @@ class FireDetector:
                 "CRITICAL": (0, 0, 180)
             }
             color = risk_colors.get(self.current_risk, (0, 255, 0))
-            cv2.putText(frame, f"Risk: {self.current_risk}", (15, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
-            cv2.putText(frame, f"Severity: {self.current_severity}/100", (15, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-            cv2.putText(frame, f"Growth: {self.current_growth_rate:+.1f}%", (15, 68), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+            cv2.putText(frame, f"CAM: {self.camera_name}", (15, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+            cv2.putText(frame, f"Threat Risk: {self.current_risk}", (15, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            cv2.putText(frame, f"Severity: {self.current_severity}/100 | Prob: {self.current_hazard_probability}%", (15, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+            cv2.putText(frame, f"Trend: {self.current_spread_trend} (G: {self.current_growth_rate:+.1f}%)", (15, 88), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
 
             # Encode frame to JPEG
             ret, buffer = cv2.imencode('.jpg', frame)

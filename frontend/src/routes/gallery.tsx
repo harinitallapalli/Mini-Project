@@ -15,6 +15,10 @@ interface ScreenshotItem {
   date: string;
   time: string;
   type: string;
+  camera: string;
+  risk_level: string;
+  confidence: number;
+  severity: number;
 }
 
 function GalleryPage() {
@@ -120,9 +124,18 @@ function GalleryPage() {
                 </div>
               </div>
               <div className="p-3">
-                <div className="truncate text-sm font-medium">CAM-01 · Warehouse A</div>
+                <div className="flex items-center justify-between gap-1 mb-1.5">
+                  <div className="truncate text-sm font-semibold">{a.camera || "Uploaded Media"}</div>
+                  <span className={cn(
+                    "rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider",
+                    a.risk_level === "CRITICAL" && "bg-red-500/10 text-red-500",
+                    a.risk_level === "DANGER" && "bg-orange-500/10 text-orange-500",
+                    a.risk_level === "WARNING" && "bg-yellow-500/10 text-yellow-600",
+                    a.risk_level === "SAFE" && "bg-green-500/10 text-green-500",
+                  )}>{a.risk_level}</span>
+                </div>
                 <div className="mt-0.5 flex items-center justify-between text-xs text-muted-foreground">
-                  <span className="font-mono text-[10px]">{a.filename.substring(0, 15)}...</span>
+                  <span className="font-mono text-[10px]">Conf: {((a.confidence || 0.90) * 100).toFixed(0)}%</span>
                   <span>{a.date} · {a.time}</span>
                 </div>
               </div>

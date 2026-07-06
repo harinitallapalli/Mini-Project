@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Eye, Download, Trash2, Filter, Flame, Cloud, Search } from "lucide-react";
 import { useState, useEffect } from "react";
-import { cameras } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/alerts")({
@@ -11,18 +10,33 @@ export const Route = createFileRoute("/alerts")({
 
 interface DetectionLog {
   id: number;
+  camera_id: number;
+  camera_name: string;
   type: string;
   confidence: number;
   risk_level: string;
   severity: number;
   fire_area: number;
+  smoke_area: number;
   growth_rate: number;
   timestamp: string;
   screenshot_path: string;
+  smoke_size: string;
+  smoke_density: string;
+  smoke_persistence: number;
+  smoke_duration: number;
+  hazard_probability: number;
+  spread_trend: string;
+}
+
+interface CameraItem {
+  id: number;
+  name: string;
 }
 
 function AlertsPage() {
   const [alerts, setAlerts] = useState<DetectionLog[]>([]);
+  const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [type, setType] = useState<"all" | "fire" | "smoke">("all");
   const [cam, setCam] = useState("all");
   const [q, setQ] = useState("");
@@ -39,8 +53,21 @@ function AlertsPage() {
     }
   };
 
+  const fetchCameras = async () => {
+    try {
+      const res = await fetch("http://localhost:8000/api/cameras");
+      if (res.ok) {
+        const data = await res.json();
+        setCameras(data);
+      }
+    } catch (err) {
+      console.error("Error loading cameras:", err);
+    }
+  };
+
   useEffect(() => {
     fetchAlerts();
+    fetchCameras();
 
     // Setup live socket updates
     const ws = new WebSocket("ws://localhost:8000/api/ws");
@@ -65,7 +92,7 @@ function AlertsPage() {
 
   const filtered = alerts.filter((a) => {
     const formattedId = `ALT-${a.id.toString().padStart(5, "0")}`;
-    const cameraStr = "CAM-01 · Warehouse A";
+    const cameraStr = a.camera_name || "Unknown Camera";
     
     const matchesType = type === "all" || a.type.toLowerCase() === type;
     const matchesCamera = cam === "all" || cameraStr === cam;
@@ -100,7 +127,7 @@ function AlertsPage() {
         </select>
         <select value={cam} onChange={(e) => setCam(e.target.value)} className="h-10 rounded-lg border border-border bg-background px-3 text-sm">
           <option value="all">All Cameras</option>
-          {cameras.map((c) => <option key={c} value={c}>{c}</option>)}
+          {cameras.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
         </select>
       </div>
 
@@ -109,7 +136,7 @@ function AlertsPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                {["Alert ID", "Type", "Confidence", "Camera", "Date", "Time", "Screenshot", "Severity", "Risk Level", ""].map((h) => (
+                {["Alert ID", "Type", "Confidence", "Camera", "Hazard Prob", "Severity", "Risk Level", "Snapshot", "Date/Time", ""].map((h) => (
                   <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
                 ))}
               </tr>
@@ -119,10 +146,23 @@ function AlertsPage() {
                 const dateObj = new Date(a.timestamp);
                 const dateStr = isNaN(dateObj.getTime()) ? "N/A" : dateObj.toLocaleDateString();
                 const timeStr = isNaN(dateObj.getTime()) ? "N/A" : dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-                const cameraStr = "CAM-01 · Warehouse A";
-                const fallbackThumbnail = a.type === "fire"
-                  ? "https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70"
-                  : "https://images.unsplash.com/photo-1561121290-c4f5b9c6a5fc?w=600&h=400&fit=crop&q=70";
+                const cameraStr = a.camera_name || "Unknown Camera";
+                const fireFallbacks = [
+                  "https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1534490608-8cec53d9f5f9?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1516912481808-3406841bd33c?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1476611338391-6f395a0dd82e?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1542601906897-3fd31dab9e2e?w=600&h=400&fit=crop&q=70",
+                ];
+                const smokeFallbacks = [
+                  "https://images.unsplash.com/photo-1561121290-c4f5b9c6a5fc?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1521747116042-5a810fda9664?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1462275646964-a0e3386b89fa?w=600&h=400&fit=crop&q=70",
+                  "https://images.unsplash.com/photo-1469057350483-aee2f29c8e47?w=600&h=400&fit=crop&q=70",
+                ];
+                const pool = a.type === "fire" ? fireFallbacks : smokeFallbacks;
+                const fallbackThumbnail = pool[a.id % pool.length];
                 
                 return (
                   <tr key={a.id} className="transition-colors hover:bg-muted/30">
@@ -137,11 +177,9 @@ function AlertsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 font-mono">{(a.confidence * 100).toFixed(0)}%</td>
-                    <td className="px-4 py-3">{cameraStr}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{dateStr}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{timeStr}</td>
-                    <td className="px-4 py-3">
-                      <img src={a.screenshot_path || fallbackThumbnail} alt="" className="h-10 w-16 rounded object-cover shadow-card" />
+                    <td className="px-4 py-3 font-medium">{cameraStr}</td>
+                    <td className="px-4 py-3 font-mono font-semibold" style={{ color: a.hazard_probability > 50 ? "var(--fire)" : "inherit" }}>
+                      {(a.hazard_probability || 0).toFixed(0)}%
                     </td>
                     <td className="px-4 py-3 font-mono">{a.severity}/100</td>
                     <td className="px-4 py-3">
@@ -153,6 +191,10 @@ function AlertsPage() {
                         a.risk_level === "SAFE" && "bg-green-500/10 text-green-500",
                       )}>{a.risk_level}</span>
                     </td>
+                    <td className="px-4 py-3">
+                      <img src={a.screenshot_path || fallbackThumbnail} alt="" className="h-10 w-16 rounded object-cover shadow-card" />
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{dateStr} · {timeStr}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
                         <a 

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Save, SlidersHorizontal, Camera, Bell, Cog } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Save, SlidersHorizontal, Camera, Bell, Cog, Users, Trash2, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/settings")({
@@ -13,6 +13,7 @@ const tabs = [
   { id: "camera", label: "Camera", icon: Camera },
   { id: "alerts", label: "Alerts", icon: Bell },
   { id: "detection", label: "Detection", icon: SlidersHorizontal },
+  { id: "users", label: "Operators", icon: Users },
 ] as const;
 
 function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
@@ -48,6 +49,57 @@ function SettingsPage() {
   const [tab, setTab] = useState<typeof tabs[number]["id"]>("general");
   const [toggles, setToggles] = useState({ alerts: true, sound: true, notifications: true, capture: true });
   const [thresholds, setThresholds] = useState({ conf: 75, fire: 80, smoke: 65 });
+  const [users, setUsers] = useState<any[]>([]);
+  const [newUser, setNewUser] = useState({ username: "", fullname: "", email: "", role: "Operator" });
+
+  const fetchUsers = async () => {
+    try {
+      const res = await fetch("http://localhost:8000/api/users");
+      if (res.ok) {
+        const data = await res.json();
+        setUsers(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch operators directory:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchUsers();
+  }, []);
+
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUser.username || !newUser.fullname || !newUser.email) return;
+    try {
+      const res = await fetch("http://localhost:8000/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...newUser, username: newUser.username.toLowerCase().trim().replace(/\s+/g, '_') }),
+      });
+      if (res.ok) {
+        setNewUser({ username: "", fullname: "", email: "", role: "Operator" });
+        fetchUsers();
+      } else {
+        const err = await res.json();
+        alert(`Error: ${err.detail || "Could not register user."}`);
+      }
+    } catch (e) {
+      console.error("Failed to create operator:", e);
+    }
+  };
+
+  const handleDeleteUser = async (id: number) => {
+    if (!confirm("Are you sure you want to delete this operator account?")) return;
+    try {
+      const res = await fetch(`http://localhost:8000/api/users/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        fetchUsers();
+      }
+    } catch (e) {
+      console.error("Failed to delete user:", e);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -147,6 +199,118 @@ function SettingsPage() {
                 </div>
               ))}
               <SaveBtn />
+            </div>
+          )}
+
+          {tab === "users" && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <div>
+                  <h2 className="font-semibold">Operator Access Directory</h2>
+                  <p className="text-xs text-muted-foreground">Register and manage terminal operator roles and security clearance.</p>
+                </div>
+              </div>
+
+              {/* Operator Add Form */}
+              <form onSubmit={handleAddUser} className="rounded-xl border border-border bg-muted/30 p-4 space-y-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Add New Operator</h3>
+                <div className="grid gap-4 sm:grid-cols-4">
+                  <Field label="Full Name">
+                    <input
+                      required
+                      placeholder="e.g. Liam Foster"
+                      className={inputCls}
+                      value={newUser.fullname}
+                      onChange={(e) => setNewUser({ ...newUser, fullname: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Username">
+                    <input
+                      required
+                      placeholder="e.g. liam_f"
+                      className={inputCls}
+                      value={newUser.username}
+                      onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Email Address">
+                    <input
+                      required
+                      type="email"
+                      placeholder="liam@predictsafe.co"
+                      className={inputCls}
+                      value={newUser.email}
+                      onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Role Level">
+                    <select
+                      className={inputCls}
+                      value={newUser.role}
+                      onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
+                    >
+                      <option>Operator</option>
+                      <option>Supervisor</option>
+                      <option>Administrator</option>
+                    </select>
+                  </Field>
+                </div>
+                <div className="flex justify-end">
+                  <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-primary hover:bg-primary/95 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-elegant">
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Operator
+                  </button>
+                </div>
+              </form>
+
+              {/* Operator Directory Table */}
+              <div className="overflow-hidden rounded-xl border border-border bg-card">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-muted/40 text-xs text-muted-foreground uppercase border-b border-border">
+                      <th className="px-4 py-3 text-left font-semibold">Operator Info</th>
+                      <th className="px-4 py-3 text-left font-semibold">Role</th>
+                      <th className="px-4 py-3 text-left font-semibold">System Access</th>
+                      <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {users.map((u) => (
+                      <tr key={u.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-foreground">{u.fullname}</div>
+                          <div className="text-xs text-muted-foreground">@{u.username} · {u.email}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-semibold text-foreground">
+                          <span className={`inline-flex rounded px-1.5 py-0.5 ${
+                            u.role === 'Administrator' ? 'bg-indigo-500/10 text-indigo-500' :
+                            u.role === 'Supervisor' ? 'bg-amber-500/10 text-amber-500' : 'bg-muted text-muted-foreground'
+                          }`}>
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-semibold text-green-500">
+                            <span className="h-1 w-1 bg-green-500 rounded-full" />
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u.id)}
+                            className="text-red-500 hover:text-red-600 rounded p-1.5 transition-colors cursor-pointer hover:bg-red-500/10"
+                            disabled={u.username === 'alex_kim'}
+                            title={u.username === 'alex_kim' ? "Protected Operator Profile" : "Revoke Access"}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

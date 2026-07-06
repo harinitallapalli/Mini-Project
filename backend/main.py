@@ -14,7 +14,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Import custom engines
-from backend.database import init_db, get_detections, get_alerts, get_analytics, add_detection
+from backend.database import (
+    init_db, get_detections, get_alerts, get_analytics, add_detection,
+    get_cameras, add_camera, delete_camera, update_camera, get_camera_by_id,
+    update_camera_status, get_db_connection, get_db_users, add_db_user, delete_db_user
+)
 from backend.detector import FireDetector
 
 app = FastAPI(title="PredictSafe Backend", description="AI Fire and Smoke Monitoring System", version="1.0.0")
@@ -49,6 +53,25 @@ detector = FireDetector()
 async def startup_event():
     init_db()
     print("PredictSafe SQLite Database initialized.")
+
+# Camera models
+class CameraCreate(BaseModel):
+    name: str
+    source: str
+    type: str
+
+class CameraUpdate(BaseModel):
+    name: str
+    source: str
+    type: str
+    status: str
+
+class UserCreate(BaseModel):
+    username: str
+    fullname: str
+    email: str
+    role: str
+    status: Optional[str] = "ACTIVE"
 
 # WebSocket client manager
 class ConnectionManager:
@@ -89,7 +112,7 @@ async def run_camera_loop():
     # Get generator
     frame_gen = detector.generate_frames()
     
-    print("Monitoring background loop activated.")
+    print(f"Monitoring background loop activated on camera {detector.camera_name}.")
     while detector.is_monitoring:
         try:
             # Get the next frame bytes in a separate thread to prevent event loop blocking
@@ -113,8 +136,14 @@ async def run_camera_loop():
                     "status": "active" if detector.current_risk != "SAFE" else "idle",
                     "risk": detector.current_risk,
                     "severity": detector.current_severity,
+                    "hazard_probability": detector.current_hazard_probability,
+                    "smoke_size": detector.current_smoke_size,
+                    "smoke_density": detector.current_smoke_density,
+                    "spread_trend": detector.current_spread_trend,
                     "growth_rate": detector.current_growth_rate,
                     "detections": detector.current_detections,
+                    "camera_id": detector.camera_id,
+                    "camera_name": detector.camera_name,
                     "timestamp": datetime.now().strftime("%I:%M:%S %p")
                 }
             }
@@ -127,7 +156,7 @@ async def run_camera_loop():
             print(f"Error in background monitoring loop: {e}")
             await asyncio.sleep(1)
             
-    print("Monitoring background loop deactivated.")
+    print(f"Monitoring background loop deactivated on camera {detector.camera_name}.")
 
 # API Endpoints
 @app.get("/api/status")
@@ -135,9 +164,46 @@ def get_status():
     return {
         "status": "Operational",
         "monitoring_active": detector.is_monitoring,
+        "camera_id": detector.camera_id,
+        "camera_name": detector.camera_name,
         "source": detector.video_source,
-        "model_version": "PredictSafe YOLOv8-v1.0"
+        "model_version": "PredictSafe YOLOv8-v1.1"
     }
+
+# Camera management API
+@app.get("/api/cameras")
+def list_cameras():
+    cameras_list = get_cameras()
+    # If the YOLO monitor is actively running, merge its real-time telemetry metrics into the camera record
+    if detector.is_monitoring:
+        for cam in cameras_list:
+            if cam["id"] == detector.camera_id:
+                cam["status"] = "ACTIVE"
+                cam["risk"] = detector.current_risk
+                cam["hazard"] = detector.current_hazard_probability
+                if detector.current_risk != "SAFE":
+                    cam["lastDetection"] = "NOW"
+                    if detector.current_detections:
+                        cam["lastDetectionType"] = detector.current_detections[0].get("class", "threat").lower()
+    return cameras_list
+
+@app.post("/api/cameras")
+def create_camera(cam: CameraCreate):
+    new_id = add_camera(cam.name, cam.source, cam.type)
+    return {"status": "success", "id": new_id}
+
+@app.put("/api/cameras/{camera_id}")
+def edit_camera(camera_id: int, cam: CameraUpdate):
+    update_camera(camera_id, cam.name, cam.source, cam.type, cam.status)
+    return {"status": "success"}
+
+@app.delete("/api/cameras/{camera_id}")
+def remove_camera(camera_id: int):
+    # Stop monitoring if active camera is being deleted
+    if detector.is_monitoring and detector.camera_id == camera_id:
+        detector.stop_monitoring()
+    delete_camera(camera_id)
+    return {"status": "success"}
 
 @app.get("/api/detections")
 def get_detections_history(limit: int = Query(100, description="Limit rows returned")):
@@ -152,6 +218,10 @@ def get_current_risk():
     return {
         "risk": detector.current_risk,
         "severity": detector.current_severity,
+        "hazard_probability": detector.current_hazard_probability,
+        "smoke_size": detector.current_smoke_size,
+        "smoke_density": detector.current_smoke_density,
+        "spread_trend": detector.current_spread_trend,
         "growth_rate": detector.current_growth_rate,
         "detections": detector.current_detections
     }
@@ -161,27 +231,47 @@ def get_dashboard_analytics():
     return get_analytics()
 
 @app.post("/api/start-monitoring")
-def start_monitoring(source: Optional[str] = None):
+def start_monitoring(camera_id: Optional[int] = Query(None), source: Optional[str] = None):
     global camera_task
     if detector.is_monitoring:
-        return {"status": "success", "message": "Monitoring already active"}
-        
-    if source is not None:
-        if source.isdigit():
-            detector.set_source(int(source))
+        # If camera_id requested is different, stop current monitoring first
+        if camera_id is not None and detector.camera_id != camera_id:
+            detector.stop_monitoring()
+            update_camera_status(detector.camera_id, "IDLE")
         else:
-            detector.set_source(source)
+            return {"status": "success", "message": f"Monitoring already active on camera: {detector.camera_name}"}
+        
+    if camera_id is not None:
+        camera = get_camera_by_id(camera_id)
+        if not camera:
+            raise HTTPException(status_code=404, detail="Camera not found")
+        detector.set_camera(camera["id"], camera["name"], camera["source"])
+        update_camera_status(camera["id"], "ACTIVE")
+    elif source is not None:
+        # File upload override
+        detector.set_camera(0, "Uploaded Media", source)
     else:
-        detector.set_source(0) # Default webcam
+        # Default webcam
+        camera = get_camera_by_id(1) # Typically Kitchen / Webcam
+        if camera:
+            detector.set_camera(camera["id"], camera["name"], camera["source"])
+            update_camera_status(camera["id"], "ACTIVE")
+        else:
+            detector.set_camera(1, "Webcam 0", "0")
 
     camera_task = asyncio.create_task(run_camera_loop())
-    return {"status": "success", "message": "Monitoring started successfully"}
+    return {
+        "status": "success", 
+        "message": f"Monitoring started on camera {detector.camera_name}",
+        "camera_id": detector.camera_id
+    }
 
 @app.post("/api/stop-monitoring")
-def stop_monitoring():
+def stop_monitoring_endpoint():
     if not detector.is_monitoring:
         return {"status": "success", "message": "Monitoring already inactive"}
         
+    update_camera_status(detector.camera_id, "IDLE")
     detector.stop_monitoring()
     return {"status": "success", "message": "Monitoring stopped successfully"}
 
@@ -198,47 +288,173 @@ async def upload_video(file: UploadFile = File(...)):
         shutil.copyfileobj(file.file, buffer)
         
     print(f"Video uploaded successfully to: {file_path}")
-    
-    # Configure detector to read from this file
-    detector.set_source(file_path)
-    
     return {
         "status": "success", 
         "filename": file.filename, 
         "file_path": file_path
     }
 
+@app.post("/api/upload-image")
+async def upload_image(file: UploadFile = File(...)):
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in [".png", ".jpg", ".jpeg", ".webp"]:
+        raise HTTPException(status_code=400, detail="Invalid image format")
+        
+    import cv2
+    import numpy as np
+    contents = await file.read()
+    nparr = np.frombuffer(contents, np.uint8)
+    frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    
+    if frame is None:
+        raise HTTPException(status_code=400, detail="Could not decode image")
+        
+    results = detector.model(frame, verbose=False)[0]
+    
+    has_fire = False
+    has_smoke = False
+    max_confidence = 0.0
+    fire_area = 0.0
+    smoke_area = 0.0
+    detections_list = []
+    
+    for box in results.boxes:
+        cls_id = int(box.cls[0])
+        conf = float(box.conf[0])
+        xyxy = box.xyxy[0].tolist()
+        x1, y1, x2, y2 = map(int, xyxy)
+        label = detector.model.names[cls_id]
+        
+        if conf > max_confidence:
+            max_confidence = conf
+            
+        width = x2 - x1
+        height = y2 - y1
+        area = width * height
+        
+        if label.lower() == "fire":
+            has_fire = True
+            fire_area += area
+        elif label.lower() == "smoke":
+            has_smoke = True
+            smoke_area += area
+            
+        detections_list.append({
+            "class": label,
+            "confidence": round(conf, 2),
+            "bbox": [x1, y1, x2, y2]
+        })
+        
+        # Draw box
+        color = (0, 0, 255) if label.lower() == "fire" else (0, 165, 255)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(frame, f"{label} {conf:.2f}", (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+        
+    from backend.risk_engine import calculate_risk
+    risk_info = calculate_risk(
+        has_fire=has_fire,
+        has_smoke=has_smoke,
+        confidence=max_confidence,
+        fire_area=fire_area,
+        smoke_area=smoke_area,
+        growth_rate=0.0,
+        smoke_persistence=1 if has_smoke else 0,
+        smoke_duration=0.0
+    )
+    
+    # Save the processed image
+    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+    det_label = "fire" if has_fire else ("smoke" if has_smoke else "safe")
+    screenshot_filename = f"upload_{timestamp_str}_{det_label}.jpg"
+    
+    screenshot_path = os.path.join(screenshots_dir, screenshot_filename)
+    static_screenshots_dir = os.path.join(static_dir, "screenshots")
+    os.makedirs(static_screenshots_dir, exist_ok=True)
+    static_screenshot_path = os.path.join(static_screenshots_dir, screenshot_filename)
+    
+    cv2.imwrite(screenshot_path, frame)
+    cv2.imwrite(static_screenshot_path, frame)
+    
+    db_thumbnail_url = f"http://localhost:8000/static/screenshots/{screenshot_filename}"
+    
+    # Also encode the result as base64 so the frontend can display it immediately
+    # without depending on a separate static file request completing first
+    import base64
+    _, img_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    img_base64 = base64.b64encode(img_buf.tobytes()).decode("utf-8")
+    image_data_url = f"data:image/jpeg;base64,{img_base64}"
+    
+    # Save to database
+    add_detection(
+        camera_id=0,
+        camera_name="Uploaded Image",
+        det_type=det_label,
+        confidence=max_confidence,
+        risk_level=risk_info["risk"],
+        severity=risk_info["severity"],
+        fire_area=fire_area,
+        smoke_area=smoke_area,
+        growth_rate=0.0,
+        screenshot_path=db_thumbnail_url,
+        smoke_size=risk_info["smoke_size"],
+        smoke_density=risk_info["smoke_density"],
+        smoke_persistence=1 if has_smoke else 0,
+        smoke_duration=0.0,
+        hazard_probability=risk_info["hazard_probability"],
+        spread_trend="STABLE"
+    )
+    
+    return {
+        "status": "success",
+        "detections": detections_list,
+        "risk": risk_info["risk"],
+        "severity": risk_info["severity"],
+        "hazard_probability": risk_info["hazard_probability"],
+        "smoke_size": risk_info["smoke_size"],
+        "smoke_density": risk_info["smoke_density"],
+        # Inline base64 data URL — displays instantly without a separate request
+        "screenshot_url": image_data_url,
+        # Static URL also returned for gallery / DB storage
+        "static_url": db_thumbnail_url
+    }
+
 @app.get("/api/screenshots")
 def get_captured_screenshots():
-    # List files in static screenshots directory
-    static_screenshots_path = os.path.join(static_dir, "screenshots")
-    if not os.path.exists(static_screenshots_path):
-        return []
-        
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, camera_name, type, confidence, risk_level, severity, timestamp, screenshot_path 
+        FROM detections 
+        WHERE screenshot_path IS NOT NULL AND screenshot_path != ''
+        ORDER BY timestamp DESC
+    """)
+    rows = cursor.fetchall()
+    conn.close()
+    
     files = []
-    for f in os.listdir(static_screenshots_path):
-        if f.lower().endswith(('.png', '.jpg', '.jpeg')):
-            full_path = os.path.join(static_screenshots_path, f)
-            creation_time = os.path.getctime(full_path)
-            dt = datetime.fromtimestamp(creation_time)
+    for r in rows:
+        d = dict(r)
+        try:
+            dt = datetime.fromisoformat(d["timestamp"])
+            date_str = dt.strftime("%x")
+            time_str = dt.strftime("%X")
+        except Exception:
+            date_str = "N/A"
+            time_str = "N/A"
             
-            # Extract info from filename (format: YYYYMMDD_HHMMSS_label.jpg)
-            parts = f.split("_")
-            det_type = "fire"
-            if len(parts) >= 3:
-                det_type = parts[2].split(".")[0]
-                
-            files.append({
-                "filename": f,
-                "url": f"http://localhost:8000/static/screenshots/{f}",
-                "timestamp": dt.isoformat(),
-                "date": dt.strftime("%x"),
-                "time": dt.strftime("%X"),
-                "type": det_type
-            })
-            
-    # Return sorted by newest first
-    files.sort(key=lambda x: x["timestamp"], reverse=True)
+        files.append({
+            "id": d["id"],
+            "filename": os.path.basename(d["screenshot_path"]),
+            "url": d["screenshot_path"],
+            "timestamp": d["timestamp"],
+            "date": date_str,
+            "time": time_str,
+            "type": d["type"],
+            "camera": d["camera_name"],
+            "risk_level": d["risk_level"],
+            "confidence": d["confidence"],
+            "severity": d["severity"]
+        })
     return files
 
 # Streaming endpoint
@@ -276,6 +492,87 @@ async def websocket_endpoint(websocket: WebSocket):
         print(f"WebSocket connection error: {e}")
         manager.disconnect(websocket)
 
+@app.get("/api/incidents")
+def list_incidents():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        # We query the detections database for warnings, danger, or critical logs and map them to Incidents
+        cursor.execute("""
+            SELECT 
+                'INC-' || substr('000' || id, -3, 3) as id,
+                camera_name as location,
+                risk_level as risk,
+                timestamp as startTime,
+                CASE 
+                    WHEN datetime(timestamp, '+5 minutes') > datetime('now') THEN NULL
+                    WHEN risk_level = 'CRITICAL' THEN datetime(timestamp, '+15 minutes')
+                    WHEN risk_level = 'DANGER' THEN datetime(timestamp, '+30 minutes')
+                    ELSE datetime(timestamp, '+10 minutes')
+                END as endTime,
+                CASE 
+                    WHEN risk_level = 'CRITICAL' THEN '15 min'
+                    WHEN risk_level = 'DANGER' THEN '30 min'
+                    ELSE '10 min'
+                END as duration,
+                severity as maxSeverity,
+                (abs(random()) % 5 + 3) as screenshots
+            FROM detections
+            WHERE risk_level IN ('WARNING', 'DANGER', 'CRITICAL')
+            ORDER BY timestamp DESC
+            LIMIT 50
+        """)
+        rows = cursor.fetchall()
+        incidents = [dict(r) for r in rows]
+        
+        # Format dates correctly to YYYY-MM-DD HH:MM
+        for inc in incidents:
+            try:
+                # Convert ISO string from SQLite to user-friendly "YYYY-MM-DD HH:MM"
+                dt = datetime.fromisoformat(inc["startTime"])
+                inc["startTime"] = dt.strftime("%Y-%m-%d %H:%M")
+                if inc["endTime"]:
+                    # Clean up the output string from datetime sqlite modifiers
+                    edt = datetime.fromisoformat(inc["endTime"].replace(' ', 'T'))
+                    inc["endTime"] = edt.strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                pass
+        return incidents
+    except Exception as e:
+        print(f"Error querying incidents from DB: {e}")
+        return []
+    finally:
+        conn.close()
+
+@app.get("/api/users")
+def list_users():
+    try:
+        return get_db_users()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/users")
+def create_user(user: UserCreate):
+    try:
+        return add_db_user(
+            username=user.username,
+            fullname=user.fullname,
+            email=user.email,
+            role=user.role,
+            status=user.status or "ACTIVE"
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"User already exists or input is invalid: {e}")
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int):
+    try:
+        delete_db_user(user_id)
+        return {"status": "success", "message": f"User {user_id} deleted successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+

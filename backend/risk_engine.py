@@ -4,64 +4,98 @@ def calculate_risk(
     confidence: float,
     fire_area: float,
     smoke_area: float,
-    growth_rate: float
+    growth_rate: float,
+    smoke_persistence: int = 0,
+    smoke_duration: float = 0.0
 ) -> dict:
     """
-    Evaluates risk level and dynamic severity score based on fire/smoke presence,
-    bounding box sizes, growth rate, and detection confidence.
+    Evaluates hazard probability, risk level, and severity score based on
+    fire/smoke presence, areas, growth rate, smoke persistence, and confidence.
     
-    Risk Level Rules:
-    - No detection -> SAFE
-    - Smoke Only -> WARNING
-    - Fire Detected -> DANGER
-    - Fire + Growth > 30% -> CRITICAL
-    
-    Severity Score (0 - 100):
-    - SAFE: 0
-    - WARNING: 10 - 50
-    - DANGER: 50 - 80
-    - CRITICAL: 80 - 100
+    Returns:
+        dict containing:
+            risk: "SAFE" | "WARNING" | "DANGER" | "CRITICAL"
+            severity: 0 - 100
+            hazard_probability: 0.0 - 100.0
+            smoke_size: "NONE" | "SMALL" | "MEDIUM" | "LARGE"
+            smoke_density: "NONE" | "LOW" | "MEDIUM" | "HIGH"
     """
     if not has_fire and not has_smoke:
         return {
             "risk": "SAFE",
-            "severity": 0
+            "severity": 0,
+            "hazard_probability": 0.0,
+            "smoke_size": "NONE",
+            "smoke_density": "NONE"
         }
     
-    if has_smoke and not has_fire:
-        # WARNING: Smoke only.
-        # Base severity: 20
-        # Confidence factor: +20 max
-        # Area factor: +10 max
-        norm_smoke_area = min(smoke_area / 100000.0, 1.0)  # normalized relative to 100,000 pixels
-        severity = 20.0 + (confidence * 20.0) + (norm_smoke_area * 10.0)
-        return {
-            "risk": "WARNING",
-            "severity": min(int(round(severity)), 100)
-        }
-        
-    # Fire is detected (with or without smoke)
-    if growth_rate > 30.0:
-        # CRITICAL: Fire is expanding rapidly (> 30% growth rate)
-        # Base severity: 75
-        # Confidence factor: +10 max
-        # Area factor: +10 max
-        # Growth factor: +5 max
-        norm_fire_area = min(fire_area / 100000.0, 1.0)
-        norm_growth = min((growth_rate - 30.0) / 100.0, 1.0)
-        severity = 75.0 + (confidence * 10.0) + (norm_fire_area * 10.0) + (norm_growth * 5.0)
-        return {
-            "risk": "CRITICAL",
-            "severity": min(int(round(severity)), 100)
-        }
+    # Calculate smoke characteristics
+    if has_smoke:
+        if smoke_area < 5000:
+            smoke_size = "SMALL"
+        elif smoke_area < 25000:
+            smoke_size = "MEDIUM"
+        else:
+            smoke_size = "LARGE"
+            
+        if confidence < 0.6:
+            smoke_density = "LOW"
+        elif confidence < 0.8:
+            smoke_density = "MEDIUM"
+        else:
+            smoke_density = "HIGH"
     else:
-        # DANGER: Fire detected, but growth rate is stable or low
-        # Base severity: 50
-        # Confidence factor: +15 max
-        # Area factor: +15 max
-        norm_fire_area = min(fire_area / 100000.0, 1.0)
-        severity = 50.0 + (confidence * 15.0) + (norm_fire_area * 15.0)
-        return {
-            "risk": "DANGER",
-            "severity": min(int(round(severity)), 100)
-        }
+        smoke_size = "NONE"
+        smoke_density = "NONE"
+
+    # 1. Calculate Hazard Probability (0 - 100%)
+    prob = 0.0
+    if has_fire:
+        # Base probability for fire
+        prob += 40.0 + (confidence * 20.0)  # Up to 60%
+        # Fire Area factor
+        prob += min(fire_area / 50000.0, 1.0) * 15.0  # Up to 15%
+        # Fire growth rate factor
+        if growth_rate > 0.0:
+            prob += min(growth_rate / 40.0, 1.0) * 10.0  # Up to 10%
+    else:
+        # Base probability for smoke only
+        prob += 10.0 + (confidence * 20.0)  # Up to 30%
+        
+    # Smoke Area factor
+    if has_smoke:
+        prob += min(smoke_area / 75000.0, 1.0) * 10.0  # Up to 10%
+        # Smoke duration factor
+        prob += min(smoke_duration / 60.0, 1.0) * 5.0  # Up to 5%
+        
+    # Both fire and smoke nearby
+    if has_fire and has_smoke:
+        prob += 10.0  # Up to 10% extra if both are detected
+
+    hazard_probability = min(100.0, max(0.0, round(prob, 2)))
+
+    # 2. Calculate Severity Score and Risk Level
+    if not has_fire:
+        # WARNING: Smoke only. Severity ranges from 10 to 45.
+        severity_val = 10.0 + (hazard_probability * 0.7) + min(smoke_duration / 10.0, 5.0)
+        severity = min(45, max(10, int(round(severity_val))))
+        risk = "WARNING"
+    else:
+        # Fire detected. Risk is DANGER or CRITICAL
+        # CRITICAL conditions: high growth rate (> 15%) or extremely high hazard probability (> 75%)
+        if growth_rate > 15.0 or hazard_probability > 75.0:
+            risk = "CRITICAL"
+            severity_val = 76.0 + ((hazard_probability - 50.0) / 50.0) * 24.0
+            severity = min(100, max(76, int(round(severity_val))))
+        else:
+            risk = "DANGER"
+            severity_val = 46.0 + (hazard_probability / 100.0) * 29.0
+            severity = min(75, max(46, int(round(severity_val))))
+
+    return {
+        "risk": risk,
+        "severity": severity,
+        "hazard_probability": hazard_probability,
+        "smoke_size": smoke_size,
+        "smoke_density": smoke_density
+    }

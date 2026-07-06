@@ -14,10 +14,26 @@ def init_db():
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    # Create detections table
+    # Enable foreign keys
+    cursor.execute("PRAGMA foreign_keys = ON")
+    
+    # Create cameras table if it doesn't exist
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS cameras (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            source TEXT NOT NULL,
+            type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'IDLE',
+            added_at TEXT NOT NULL
+        )
+    """)
+    
+    # Create detections table if it doesn't exist (original basic schema)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS detections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            camera_name TEXT NOT NULL,
             type TEXT NOT NULL,
             confidence REAL NOT NULL,
             risk_level TEXT NOT NULL,
@@ -28,52 +44,118 @@ def init_db():
             screenshot_path TEXT
         )
     """)
+    
+    # Check current columns of detections table to migrate dynamically if needed
+    cursor.execute("PRAGMA table_info(detections)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    
+    new_cols = [
+        ("camera_id", "INTEGER REFERENCES cameras(id) ON DELETE SET NULL"),
+        ("smoke_area", "REAL NOT NULL DEFAULT 0.0"),
+        ("smoke_size", "TEXT"),
+        ("smoke_density", "TEXT"),
+        ("smoke_persistence", "INTEGER DEFAULT 0"),
+        ("smoke_duration", "REAL DEFAULT 0.0"),
+        ("hazard_probability", "REAL DEFAULT 0.0"),
+        ("spread_trend", "TEXT DEFAULT 'STABLE'")
+    ]
+    
+    for col_name, col_type in new_cols:
+        if col_name not in existing_cols:
+            print(f"Migrating database: Adding column '{col_name}' to detections table...")
+            cursor.execute(f"ALTER TABLE detections ADD COLUMN {col_name} {col_type}")
+            
     conn.commit()
     
-    # Check if we need to seed the database with mock records for dashboard charts
-    cursor.execute("SELECT COUNT(*) as count FROM detections")
-    row = cursor.fetchone()
-    if row['count'] == 0:
-        print("Seeding SQLite database with historical mock detection data...")
-        # Let's seed 40 mock detections over the past 14 days
-        import random
-        cameras = [
-            "CAM-01 · Warehouse A",
-            "CAM-02 · Loading Bay",
-            "CAM-03 · Server Room",
-            "CAM-04 · Kitchen",
-            "CAM-05 · Parking Lot",
-            "CAM-06 · Roof Access",
+    # Migrate database from residential to industrial if Kitchen camera is present
+    cursor.execute("SELECT COUNT(*) as count FROM cameras WHERE name = 'Kitchen'")
+    if cursor.fetchone()['count'] > 0:
+        print("Migrating database from residential to industrial factory cameras...")
+        cursor.execute("DELETE FROM detections")
+        cursor.execute("DELETE FROM cameras")
+        conn.commit()
+    
+    # Seed default cameras if table is empty
+    cursor.execute("SELECT COUNT(*) as count FROM cameras")
+    if cursor.fetchone()['count'] == 0:
+        print("Seeding default factory cameras...")
+        default_cameras = [
+            ("Electrical Control Room", "0", "electrical", "ACTIVE"),
+            ("Main Gate", "simulated", "office", "IDLE"),
+            ("Administration Office", "simulated", "office", "IDLE"),
+            ("Production Line A", "simulated", "production", "IDLE"),
+            ("Production Line B", "simulated", "production", "IDLE"),
+            ("Raw Material Warehouse", "simulated", "warehouse", "IDLE"),
+            ("Loading Dock", "simulated", "warehouse", "IDLE"),
+            ("Chemical Storage", "simulated", "storage", "IDLE"),
+            ("Generator Room", "simulated", "electrical", "IDLE"),
         ]
+        now_str = datetime.now().isoformat()
+        for name, src, cam_type, status in default_cameras:
+            cursor.execute("""
+                INSERT INTO cameras (name, source, type, status, added_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (name, src, cam_type, status, now_str))
+        conn.commit()
+
+    # Seed mock detections if detections table is empty
+    cursor.execute("SELECT COUNT(*) as count FROM detections")
+    if cursor.fetchone()['count'] == 0:
+        print("Seeding SQLite database with historical mock detection data for factory...")
+        # Get the seeded cameras
+        cursor.execute("SELECT id, name FROM cameras")
+        cams = [dict(row) for row in cursor.fetchall()]
         
+        import random
         now = datetime.now()
-        for i in range(50):
-            # Distribute alerts over past 14 days
+        
+        # Let's seed 60 mock detections over the past 14 days
+        for i in range(60):
             days_ago = random.randint(0, 13)
             hours_ago = random.randint(0, 23)
             mins_ago = random.randint(0, 59)
             alert_time = now - timedelta(days=days_ago, hours=hours_ago, minutes=mins_ago)
             timestamp_str = alert_time.isoformat()
             
+            selected_cam = random.choice(cams)
             det_type = "fire" if random.random() > 0.6 else "smoke"
-            confidence = round(random.uniform(0.75, 0.98), 2)
+            confidence = round(random.uniform(0.72, 0.98), 2)
             
-            # Setup realistic area & growth rate
-            fire_area = round(random.uniform(1500, 45000), 2) if det_type == "fire" else 0.0
-            growth_rate = round(random.uniform(-10.0, 45.0), 2) if det_type == "fire" else 0.0
-            
-            # Risk assessment rules
+            # Setup realistic fire/smoke area
+            if det_type == "fire":
+                fire_area = round(random.uniform(1500, 35000), 2)
+                smoke_area = round(random.uniform(3000, 50000), 2)
+                growth_rate = round(random.uniform(-5.0, 40.0), 2)
+                smoke_size = "MEDIUM" if smoke_area < 25000 else "LARGE"
+                smoke_density = "MEDIUM" if confidence < 0.85 else "HIGH"
+                smoke_persistence = random.randint(10, 120)
+                smoke_duration = round(random.uniform(5.0, 180.0), 2)
+                spread_trend = "EXPANDING" if growth_rate > 10.0 else ("SHRINKING" if growth_rate < -5.0 else "STABLE")
+                
+                # Hazard & severity calculation
+                hazard_probability = min(100.0, round(confidence * 40.0 + (fire_area/35000.0)*20.0 + (smoke_area/50000.0)*10.0 + max(0.0, growth_rate/40.0)*20.0 + 10.0, 2))
+            else:
+                fire_area = 0.0
+                smoke_area = round(random.uniform(800, 25000), 2)
+                growth_rate = 0.0
+                smoke_size = "SMALL" if smoke_area < 5000 else "MEDIUM"
+                smoke_density = "LOW" if confidence < 0.8 else "MEDIUM"
+                smoke_persistence = random.randint(5, 60)
+                smoke_duration = round(random.uniform(2.0, 90.0), 2)
+                spread_trend = "STABLE"
+                hazard_probability = min(100.0, round(confidence * 20.0 + (smoke_area/25000.0)*10.0 + 10.0, 2))
+
+            # Risk and severity mapping
             if det_type == "smoke":
                 risk_level = "WARNING"
-                severity = random.randint(25, 45)
-            elif growth_rate > 30.0:
+                severity = random.randint(15, 45)
+            elif growth_rate > 25.0:
                 risk_level = "CRITICAL"
-                severity = random.randint(75, 95)
+                severity = random.randint(76, 98)
             else:
                 risk_level = "DANGER"
-                severity = random.randint(50, 70)
+                severity = random.randint(46, 75)
                 
-            # Placeholders or unsplash thumbnails for seed data
             thumbnail = (
                 "https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70"
                 if det_type == "fire"
@@ -81,23 +163,198 @@ def init_db():
             )
             
             cursor.execute("""
-                INSERT INTO detections (type, confidence, risk_level, severity, fire_area, growth_rate, timestamp, screenshot_path)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (det_type, confidence, risk_level, severity, fire_area, growth_rate, timestamp_str, thumbnail))
+                INSERT INTO detections (
+                    camera_id, camera_name, type, confidence, risk_level, severity, 
+                    fire_area, smoke_area, growth_rate, timestamp, screenshot_path,
+                    smoke_size, smoke_density, smoke_persistence, smoke_duration, 
+                    hazard_probability, spread_trend
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                selected_cam["id"], selected_cam["name"], det_type, confidence, risk_level, severity,
+                fire_area, smoke_area, growth_rate, timestamp_str, thumbnail,
+                smoke_size, smoke_density, smoke_persistence, smoke_duration,
+                hazard_probability, spread_trend
+            ))
             
         conn.commit()
         print("Database seeding completed.")
         
+    # Create users table if it doesn't exist
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            fullname TEXT NOT NULL,
+            email TEXT NOT NULL,
+            role TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',
+            added_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+
+    # Seed default operators and administrators
+    cursor.execute("SELECT COUNT(*) as count FROM users")
+    if cursor.fetchone()['count'] == 0:
+        print("Seeding default operators and administrators...")
+        default_users = [
+            ("alex_kim", "Alex Kim", "alex.kim@predictsafe.co", "Operator", "ACTIVE"),
+            ("sarah_j", "Sarah Jenkins", "sarah.j@predictsafe.co", "Administrator", "ACTIVE"),
+            ("mike_r", "Mike Ramirez", "mike.r@predictsafe.co", "Supervisor", "ACTIVE"),
+        ]
+        now_str = datetime.now().isoformat()
+        for username, fullname, email, role, status in default_users:
+            cursor.execute("""
+                INSERT INTO users (username, fullname, email, role, status, added_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (username, fullname, email, role, status, now_str))
+        conn.commit()
+        
     conn.close()
 
-def add_detection(det_type: str, confidence: float, risk_level: str, severity: int, fire_area: float, growth_rate: float, screenshot_path: str = None) -> int:
+# User CRUD functions
+def get_db_users():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, username, fullname, email, role, status, added_at FROM users ORDER BY id ASC")
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def add_db_user(username, fullname, email, role, status="ACTIVE"):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        now_str = datetime.now().isoformat()
+        cursor.execute("""
+            INSERT INTO users (username, fullname, email, role, status, added_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (username, fullname, email, role, status, now_str))
+        conn.commit()
+        user_id = cursor.lastrowid
+        conn.close()
+        return {"id": user_id, "username": username, "fullname": fullname, "email": email, "role": role, "status": status, "added_at": now_str}
+    except Exception as e:
+        conn.close()
+        raise e
+
+def delete_db_user(user_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+# Camera CRUD functions
+def get_cameras():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    # SQL query to fetch cameras alongside aggregated detection stats and the latest active warning/threat status
+    cursor.execute("""
+        SELECT 
+            c.*,
+            COALESCE(d_cnt.cnt, 0) as detections,
+            COALESCE(d_latest.risk_level, 'SAFE') as risk,
+            COALESCE(d_latest.hazard_probability, 0.0) as hazard,
+            COALESCE(d_latest.timestamp, 'N/A') as lastDetection,
+            COALESCE(d_latest.type, 'N/A') as lastDetectionType
+        FROM cameras c
+        LEFT JOIN (
+            SELECT camera_id, COUNT(*) as cnt 
+            FROM detections 
+            GROUP BY camera_id
+        ) d_cnt ON c.id = d_cnt.camera_id
+        LEFT JOIN (
+            SELECT d1.*
+            FROM detections d1
+            INNER JOIN (
+                SELECT camera_id, MAX(id) as max_id
+                FROM detections
+                GROUP BY camera_id
+            ) d2 ON d1.id = d2.max_id
+        ) d_latest ON c.id = d_latest.camera_id
+        ORDER BY c.id ASC
+    """)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def add_camera(name: str, source: str, camera_type: str, status: str = 'IDLE') -> int:
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    added_at = datetime.now().isoformat()
+    cursor.execute("""
+        INSERT INTO cameras (name, source, type, status, added_at)
+        VALUES (?, ?, ?, ?, ?)
+    """, (name, source, camera_type, status, added_at))
+    new_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return new_id
+
+def delete_camera(camera_id: int):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM cameras WHERE id = ?", (camera_id,))
+    conn.commit()
+    conn.close()
+
+def update_camera(camera_id: int, name: str, source: str, camera_type: str, status: str):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        UPDATE cameras
+        SET name = ?, source = ?, type = ?, status = ?
+        WHERE id = ?
+    """, (name, source, camera_type, status, camera_id))
+    conn.commit()
+    conn.close()
+
+def update_camera_status(camera_id: int, status: str):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        UPDATE cameras
+        SET status = ?
+        WHERE id = ?
+    """, (status, camera_id))
+    conn.commit()
+    conn.close()
+
+def get_camera_by_id(camera_id: int):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM cameras WHERE id = ?", (camera_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+# Detection Log functions
+def add_detection(
+    camera_id: int, camera_name: str, det_type: str, confidence: float, risk_level: str, severity: int, 
+    fire_area: float, smoke_area: float, growth_rate: float, screenshot_path: str = None,
+    smoke_size: str = None, smoke_density: str = None, smoke_persistence: int = 0, 
+    smoke_duration: float = 0.0, hazard_probability: float = 0.0, spread_trend: str = "STABLE"
+) -> int:
     conn = get_db_connection()
     cursor = conn.cursor()
     timestamp_str = datetime.now().isoformat()
     cursor.execute("""
-        INSERT INTO detections (type, confidence, risk_level, severity, fire_area, growth_rate, timestamp, screenshot_path)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (det_type.lower(), confidence, risk_level, severity, fire_area, growth_rate, timestamp_str, screenshot_path))
+        INSERT INTO detections (
+            camera_id, camera_name, type, confidence, risk_level, severity, 
+            fire_area, smoke_area, growth_rate, timestamp, screenshot_path,
+            smoke_size, smoke_density, smoke_persistence, smoke_duration,
+            hazard_probability, spread_trend
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        camera_id, camera_name, det_type.lower(), confidence, risk_level, severity,
+        fire_area, smoke_area, growth_rate, timestamp_str, screenshot_path,
+        smoke_size, smoke_density, smoke_persistence, smoke_duration,
+        hazard_probability, spread_trend
+    ))
     new_id = cursor.lastrowid
     conn.commit()
     conn.close()
@@ -207,18 +464,24 @@ def get_analytics():
             "alerts": h_cnt
         })
 
-    # 5. Camera Breakdown (For simulated/seed cameras, distribute values realistically)
-    cameras = ["CAM-01", "CAM-02", "CAM-03", "CAM-04", "CAM-05", "CAM-06"]
-    camera_stats = []
-    import random
-    random.seed(42) # keeps breakdown consistent
-    for idx, cam in enumerate(cameras):
-        # We simulate the breakdown of detections per camera using total_alerts
-        fraction = [0.35, 0.25, 0.15, 0.10, 0.10, 0.05][idx]
-        camera_stats.append({
-            "camera": cam,
-            "detections": int(total_alerts * fraction) + random.randint(0, 2)
-        })
+    # 5. Camera Breakdown (Aggregated from DB detections)
+    cursor.execute("""
+        SELECT camera_name as camera, COUNT(*) as detections 
+        FROM detections 
+        GROUP BY camera_name 
+        ORDER BY detections DESC
+    """)
+    camera_rows = cursor.fetchall()
+    camera_stats = [dict(r) for r in camera_rows]
+    
+    # If no detections yet, default placeholder
+    if not camera_stats:
+        camera_stats = [{"camera": "Kitchen", "detections": 0}]
+
+    # Top Camera calculation
+    top_camera = "N/A"
+    if camera_stats:
+        top_camera = camera_stats[0]["camera"]
 
     conn.close()
     
@@ -235,7 +498,7 @@ def get_analytics():
             "criticalAlertsCount": critical_count,
             "avgConfidence": round(avg_conf, 2),
             "peakHour": peak_hour,
-            "topCamera": "CAM-02 · Loading Bay"
+            "topCamera": top_camera
         },
         "timeSeries": time_series,
         "hourly": hourly_stats,

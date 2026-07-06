@@ -48,13 +48,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
       {/* Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex print:hidden">
         <div className="flex items-center gap-3 px-6 py-6">
           <div className="grid h-10 w-10 place-items-center rounded-xl gradient-fire shadow-elegant">
             <Flame className="h-5 w-5 text-white flame-flicker" />
           </div>
           <div>
-            <div className="text-sm font-semibold leading-tight">Fire & Smoke</div>
+            <div className="text-sm font-semibold leading-tight">PredictSafe</div>
             <div className="text-xs text-sidebar-foreground/60">Monitor v2.4</div>
           </div>
         </div>
@@ -98,7 +98,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       {/* Main */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b border-border bg-background/80 px-4 backdrop-blur-md md:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b border-border bg-background/80 px-4 backdrop-blur-md md:px-8 print:hidden">
           <div className="relative flex-1 max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -147,7 +147,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+        <main className="flex-1 px-4 py-6 md:px-8 md:py-8 print:p-0 print:m-0">{children}</main>
       </div>
     </div>
   );
