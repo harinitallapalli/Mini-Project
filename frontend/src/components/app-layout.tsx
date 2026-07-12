@@ -76,7 +76,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
               >
                 <Icon className={cn("h-4 w-4", active && "text-[color:var(--fire)]")} />
                 <span>{item.label}</span>
-                {active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[color:var(--fire)] pulse-ring" />}
+                {active && (
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[color:var(--fire)] pulse-ring" />
+                )}
               </Link>
             );
           })}
@@ -109,7 +111,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
           <div className="hidden items-center gap-1 rounded-lg bg-muted/50 px-3 py-1.5 text-xs font-mono text-muted-foreground md:flex">
             <span className="h-1.5 w-1.5 rounded-full bg-[color:var(--success)]" />
-            {now.toLocaleTimeString()} · {now.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+            {now.toLocaleTimeString()} ·{" "}
+            {now.toLocaleDateString(undefined, {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+            })}
           </div>
 
           <button
@@ -130,7 +137,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
               onClick={() => setProfileOpen((v) => !v)}
               className="flex items-center gap-2 rounded-lg border border-border bg-card py-1.5 pl-1.5 pr-2.5 text-sm transition-colors hover:bg-accent"
             >
-              <div className="grid h-7 w-7 place-items-center rounded-md gradient-fire text-xs font-bold text-white">AK</div>
+              <div className="grid h-7 w-7 place-items-center rounded-md gradient-fire text-xs font-bold text-white">
+                AK
+              </div>
               <div className="hidden text-left md:block">
                 <div className="text-xs font-medium leading-tight">Alex Kim</div>
                 <div className="text-[10px] text-muted-foreground">Operator</div>
@@ -140,7 +149,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
             {profileOpen && (
               <div className="absolute right-0 top-12 w-48 rounded-lg border border-border bg-popover p-1 shadow-elegant animate-fade-in-up">
                 {["Profile", "Preferences", "Help & Docs", "Sign out"].map((l) => (
-                  <button key={l} className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-accent">{l}</button>
+                  <button
+                    key={l}
+                    className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-accent"
+                  >
+                    {l}
+                  </button>
                 ))}
               </div>
             )}

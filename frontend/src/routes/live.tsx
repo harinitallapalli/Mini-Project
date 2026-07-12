@@ -1,5 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Play, Square, Camera, Flame, Cloud, Maximize2, Volume2, Upload, Loader2, Plus, Trash2, ShieldAlert, Sparkles } from "lucide-react";
+import {
+  Play,
+  Square,
+  Camera,
+  Flame,
+  Cloud,
+  Maximize2,
+  Volume2,
+  Upload,
+  Loader2,
+  Plus,
+  Trash2,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +41,7 @@ function LivePage() {
   const [active, setActive] = useState(false);
   const [cameras, setCameras] = useState<DB_Camera[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  
+
   // Real-time telemetry metrics
   const [liveRisk, setLiveRisk] = useState("SAFE");
   const [liveSeverity, setLiveSeverity] = useState(0);
@@ -37,7 +51,7 @@ function LivePage() {
   const [liveSmokeSize, setLiveSmokeSize] = useState("NONE");
   const [liveSmokeDensity, setLiveSmokeDensity] = useState("NONE");
   const [liveSpreadTrend, setLiveSpreadTrend] = useState("STABLE");
-  
+
   // Upload and stream reload triggers
   const [uploading, setUploading] = useState(false);
   const [staticResultUrl, setStaticResultUrl] = useState<string | null>(null);
@@ -108,11 +122,11 @@ function LivePage() {
           setLiveSmokeSize(wsData.smoke_size || "NONE");
           setLiveSmokeDensity(wsData.smoke_density || "NONE");
           setLiveSpreadTrend(wsData.spread_trend || "STABLE");
-          
+
           if (wsData.camera_id && wsData.camera_id !== selectedId) {
             setSelectedId(wsData.camera_id);
           }
-          
+
           // Randomize FPS and Latency slightly to feel alive
           setFps(Math.floor(22 + Math.random() * 8));
           setLatency(Math.floor(35 + Math.random() * 15));
@@ -131,7 +145,7 @@ function LivePage() {
     try {
       setStaticResultUrl(null);
       let url = "http://localhost:8000/api/start-monitoring";
-      
+
       if (sourceOverridePath) {
         url += `?source=${encodeURIComponent(sourceOverridePath)}`;
       } else {
@@ -175,7 +189,10 @@ function LivePage() {
   };
 
   // mode is passed directly as a param — no async state race condition
-  const handleUploadMedia = async (event: React.ChangeEvent<HTMLInputElement>, mode: "image" | "video") => {
+  const handleUploadMedia = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+    mode: "image" | "video",
+  ) => {
     const files = event.target.files;
     if (!files || files.length === 0) return;
     // Reset input so the same file can be re-selected later
@@ -193,7 +210,7 @@ function LivePage() {
       if (mode === "video") {
         const res = await fetch("http://localhost:8000/api/upload-video", {
           method: "POST",
-          body: formData
+          body: formData,
         });
         if (res.ok) {
           const uploadResult = await res.json();
@@ -205,7 +222,7 @@ function LivePage() {
       } else if (mode === "image") {
         const res = await fetch("http://localhost:8000/api/upload-image", {
           method: "POST",
-          body: formData
+          body: formData,
         });
         if (res.ok) {
           const result = await res.json();
@@ -253,8 +270,8 @@ function LivePage() {
         body: JSON.stringify({
           name: newCamName,
           source: newCamSource,
-          type: newCamType
-        })
+          type: newCamType,
+        }),
       });
       if (res.ok) {
         setNewCamName("");
@@ -284,28 +301,38 @@ function LivePage() {
   };
 
   // Find currently active camera name
-  const activeCamera = cameras.find(c => c.id === selectedId);
+  const activeCamera = cameras.find((c) => c.id === selectedId);
   const cameraTitle = activeCamera ? `${activeCamera.name}` : "Webcam Feed";
 
   const statusColors: Record<string, { color: string; label: string; pulse: boolean }> = {
     SAFE: { color: "var(--success)", label: "Monitoring System Safe", pulse: true },
     WARNING: { color: "var(--warning)", label: "Smoke Alert Active", pulse: true },
     DANGER: { color: "var(--fire)", label: "Fire Detected!", pulse: true },
-    CRITICAL: { color: "var(--fire)", label: "CRITICAL FIRE INCIDENT", pulse: true }
+    CRITICAL: { color: "var(--fire)", label: "CRITICAL FIRE INCIDENT", pulse: true },
   };
-  const status = active || staticResultUrl
-    ? statusColors[liveRisk] || { color: "var(--success)", label: "System Operational", pulse: true }
-    : { color: "var(--muted-foreground)", label: "Surveillance Offline", pulse: false };
+  const status =
+    active || staticResultUrl
+      ? statusColors[liveRisk] || {
+          color: "var(--success)",
+          label: "System Operational",
+          pulse: true,
+        }
+      : { color: "var(--muted-foreground)", label: "Surveillance Offline", pulse: false };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Live Surveillance</h1>
-          <p className="text-sm text-muted-foreground">Real-time YOLOv8 multi-room surveillance with hazard probabilities.</p>
+          <p className="text-sm text-muted-foreground">
+            Real-time YOLOv8 multi-room surveillance with hazard probabilities.
+          </p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 shadow-card">
-          <span className={cn("h-2.5 w-2.5 rounded-full", status.pulse && active && "pulse-ring")} style={{ background: status.color }} />
+          <span
+            className={cn("h-2.5 w-2.5 rounded-full", status.pulse && active && "pulse-ring")}
+            style={{ background: status.color }}
+          />
           <span className="text-sm font-medium">{status.label}</span>
         </div>
       </div>
@@ -317,13 +344,21 @@ function LivePage() {
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
             <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5">
               <div className="flex items-center gap-2">
-                <span className={cn(
-                  "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
-                  active ? "bg-red-600 text-white animate-pulse" : (staticResultUrl ? "bg-amber-500 text-white" : "bg-muted text-muted-foreground")
-                )}>
-                  {active ? "LIVE" : (staticResultUrl ? "ANALYSIS RESULT" : "OFFLINE")}
+                <span
+                  className={cn(
+                    "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                    active
+                      ? "bg-red-600 text-white animate-pulse"
+                      : staticResultUrl
+                        ? "bg-amber-500 text-white"
+                        : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {active ? "LIVE" : staticResultUrl ? "ANALYSIS RESULT" : "OFFLINE"}
                 </span>
-                <span className="text-sm font-medium">{staticResultUrl ? "Uploaded File Snapshot" : cameraTitle}</span>
+                <span className="text-sm font-medium">
+                  {staticResultUrl ? "Uploaded File Snapshot" : cameraTitle}
+                </span>
               </div>
               {active && (
                 <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
@@ -352,15 +387,21 @@ function LivePage() {
                 <div className="absolute inset-0 grid place-items-center text-center p-6">
                   <div>
                     <Camera className="mx-auto h-12 w-12 text-muted-foreground opacity-50" />
-                    <h3 className="mt-4 font-semibold text-lg text-white">Surveillance Stream Inactive</h3>
-                    <p className="mt-1 max-w-xs text-sm text-slate-400">Click Start Monitoring below, switch to a camera room, or upload images/videos to perform YOLOv8 detection.</p>
+                    <h3 className="mt-4 font-semibold text-lg text-white">
+                      Surveillance Stream Inactive
+                    </h3>
+                    <p className="mt-1 max-w-xs text-sm text-slate-400">
+                      Click Start Monitoring below, switch to a camera room, or upload images/videos
+                      to perform YOLOv8 detection.
+                    </p>
                   </div>
                 </div>
               )}
-              
+
               {active && (
                 <div className="absolute left-4 top-4 flex items-center gap-2 rounded-md bg-black/60 px-2.5 py-1 text-xs font-mono text-white backdrop-blur">
-                  <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />SURV · {new Date().toLocaleTimeString()}
+                  <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                  SURV · {new Date().toLocaleTimeString()}
                 </div>
               )}
             </div>
@@ -370,17 +411,23 @@ function LivePage() {
               <button
                 onClick={() => handleStartMonitoring()}
                 disabled={active || selectedId === null}
-                className={cn("inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all",
-                  active ? "bg-muted text-muted-foreground cursor-not-allowed" : "gradient-fire text-white shadow-elegant hover:scale-[1.02]")}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all",
+                  active
+                    ? "bg-muted text-muted-foreground cursor-not-allowed"
+                    : "gradient-fire text-white shadow-elegant hover:scale-[1.02]",
+                )}
               >
-                <Play className="h-4 w-4" />Start Monitoring
+                <Play className="h-4 w-4" />
+                Start Monitoring
               </button>
               <button
-                onClick={handleStopMonitoring}
+                onClick={() => handleStopMonitoring()}
                 disabled={!active && !staticResultUrl}
                 className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Square className="h-4 w-4" />Stop / Clear
+                <Square className="h-4 w-4" />
+                Stop / Clear
               </button>
 
               <div className="h-4 w-[1px] bg-border mx-1" />
@@ -406,7 +453,11 @@ function LivePage() {
                 disabled={uploading}
                 className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
               >
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
                 {uploading ? "Processing..." : "Upload Image"}
               </button>
               <button
@@ -414,21 +465,30 @@ function LivePage() {
                 disabled={uploading}
                 className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50"
               >
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
                 {uploading ? "Uploading..." : "Upload Video"}
               </button>
 
-              
-              <div className="ml-auto text-xs text-muted-foreground">Model: <span className="font-mono text-foreground font-semibold">PredictSafe YOLOv8n</span></div>
+              <div className="ml-auto text-xs text-muted-foreground">
+                Model:{" "}
+                <span className="font-mono text-foreground font-semibold">PredictSafe YOLOv8n</span>
+              </div>
             </div>
           </div>
 
           {/* Camera list and manager inside main workspace */}
           <div className="rounded-2xl border border-border bg-card p-5 shadow-card">
             <h3 className="text-sm font-semibold mb-4">Stream Directory & Camera Manager</h3>
-            
+
             {/* Form to add camera */}
-            <form onSubmit={handleAddCamera} className="grid grid-cols-1 gap-3 sm:grid-cols-4 mb-4 pb-4 border-b border-border">
+            <form
+              onSubmit={handleAddCamera}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-4 mb-4 pb-4 border-b border-border"
+            >
               <input
                 type="text"
                 placeholder="Camera Name (e.g. Server Room)"
@@ -478,23 +538,39 @@ function LivePage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {cameras.map((c) => (
-                    <tr 
-                      key={c.id} 
+                    <tr
+                      key={c.id}
                       onClick={() => handleCameraSelect(c)}
-                      className={cn("hover:bg-muted/40 cursor-pointer transition-colors", selectedId === c.id && "bg-primary/5")}
+                      className={cn(
+                        "hover:bg-muted/40 cursor-pointer transition-colors",
+                        selectedId === c.id && "bg-primary/5",
+                      )}
                     >
                       <td className="py-2.5">
-                        <span className={cn(
-                          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium uppercase",
-                          c.status === "ACTIVE" ? "bg-green-500/10 text-green-500" : "bg-muted text-muted-foreground"
-                        )}>
-                          <span className={cn("h-1.5 w-1.5 rounded-full", c.status === "ACTIVE" ? "bg-green-500 pulse-ring" : "bg-muted")} />
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium uppercase",
+                            c.status === "ACTIVE"
+                              ? "bg-green-500/10 text-green-500"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              c.status === "ACTIVE" ? "bg-green-500 pulse-ring" : "bg-muted",
+                            )}
+                          />
                           {c.status}
                         </span>
                       </td>
                       <td className="py-2.5 font-medium">{c.name}</td>
-                      <td className="py-2.5 capitalize text-xs text-muted-foreground font-mono">{c.type}</td>
-                      <td className="py-2.5 text-xs text-muted-foreground truncate max-w-[180px] font-mono">{c.source}</td>
+                      <td className="py-2.5 capitalize text-xs text-muted-foreground font-mono">
+                        {c.type}
+                      </td>
+                      <td className="py-2.5 text-xs text-muted-foreground truncate max-w-[180px] font-mono">
+                        {c.source}
+                      </td>
                       <td className="py-2.5 text-right">
                         <button
                           onClick={(e) => handleDeleteCamera(e, c.id)}
@@ -518,13 +594,18 @@ function LivePage() {
           <div className="rounded-2xl border border-border bg-card p-5 shadow-card relative overflow-hidden">
             <h3 className="text-sm font-semibold">AI Hazard Risk Index</h3>
             <p className="text-xs text-muted-foreground">Dynamic severity calculation engine</p>
-            
+
             <div className="my-6 text-center">
               <div className="inline-flex flex-col items-center justify-center relative h-36 w-36 rounded-full border-4 border-dashed border-border p-2">
-                <span className="text-4xl font-extrabold tracking-tight font-mono" style={{ color: status.color }}>
+                <span
+                  className="text-4xl font-extrabold tracking-tight font-mono"
+                  style={{ color: status.color }}
+                >
                   {liveHazardProbability.toFixed(0)}%
                 </span>
-                <span className="text-[10px] text-muted-foreground uppercase font-semibold mt-1">Hazard Prob</span>
+                <span className="text-[10px] text-muted-foreground uppercase font-semibold mt-1">
+                  Hazard Prob
+                </span>
                 {liveRisk !== "SAFE" && (
                   <div className="absolute inset-0 rounded-full border-4 border-red-500/30 animate-ping pointer-events-none" />
                 )}
@@ -538,65 +619,94 @@ function LivePage() {
                   <span className="font-mono">{liveSeverity}/100</span>
                 </div>
                 <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                  <div 
+                  <div
                     className="h-full rounded-full transition-all duration-300"
-                    style={{ 
-                      width: `${liveSeverity}%`, 
-                      background: liveRisk === "CRITICAL" ? "var(--fire)" : (liveRisk === "DANGER" ? "var(--ember)" : "var(--warning)")
+                    style={{
+                      width: `${liveSeverity}%`,
+                      background:
+                        liveRisk === "CRITICAL"
+                          ? "var(--fire)"
+                          : liveRisk === "DANGER"
+                            ? "var(--ember)"
+                            : "var(--warning)",
                     }}
                   />
                 </div>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Classification Level:</span>
-                <span className="font-bold uppercase" style={{ color: status.color }}>{liveRisk}</span>
+                <span className="font-bold uppercase" style={{ color: status.color }}>
+                  {liveRisk}
+                </span>
               </div>
             </div>
           </div>
 
           {/* Smoke Intelligence telemetry metrics */}
           <div className="rounded-2xl border border-border bg-card p-5 shadow-card">
-            <h3 className="text-sm font-semibold flex items-center gap-1.5"><Sparkles className="h-4 w-4 text-amber-500" /> Smoke Intelligence</h3>
-            <p className="text-xs text-muted-foreground mb-4">Real-time chemical characterization</p>
+            <h3 className="text-sm font-semibold flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-amber-500" /> Smoke Intelligence
+            </h3>
+            <p className="text-xs text-muted-foreground mb-4">
+              Real-time chemical characterization
+            </p>
 
             <div className="divide-y divide-border text-sm">
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Smoke Size Category:</span>
-                <span className={cn(
-                  "font-semibold px-2 py-0.5 rounded text-xs",
-                  liveSmokeSize === "LARGE" && "bg-red-500/10 text-red-500",
-                  liveSmokeSize === "MEDIUM" && "bg-orange-500/10 text-orange-500",
-                  liveSmokeSize === "SMALL" && "bg-yellow-500/10 text-yellow-600",
-                  liveSmokeSize === "NONE" && "bg-muted text-muted-foreground"
-                )}>{liveSmokeSize}</span>
+                <span
+                  className={cn(
+                    "font-semibold px-2 py-0.5 rounded text-xs",
+                    liveSmokeSize === "LARGE" && "bg-red-500/10 text-red-500",
+                    liveSmokeSize === "MEDIUM" && "bg-orange-500/10 text-orange-500",
+                    liveSmokeSize === "SMALL" && "bg-yellow-500/10 text-yellow-600",
+                    liveSmokeSize === "NONE" && "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {liveSmokeSize}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Smoke Density Level:</span>
-                <span className={cn(
-                  "font-semibold px-2 py-0.5 rounded text-xs",
-                  liveSmokeDensity === "HIGH" && "bg-red-500/10 text-red-500",
-                  liveSmokeDensity === "MEDIUM" && "bg-orange-500/10 text-orange-500",
-                  liveSmokeDensity === "LOW" && "bg-yellow-500/10 text-yellow-600",
-                  liveSmokeDensity === "NONE" && "bg-muted text-muted-foreground"
-                )}>{liveSmokeDensity}</span>
+                <span
+                  className={cn(
+                    "font-semibold px-2 py-0.5 rounded text-xs",
+                    liveSmokeDensity === "HIGH" && "bg-red-500/10 text-red-500",
+                    liveSmokeDensity === "MEDIUM" && "bg-orange-500/10 text-orange-500",
+                    liveSmokeDensity === "LOW" && "bg-yellow-500/10 text-yellow-600",
+                    liveSmokeDensity === "NONE" && "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {liveSmokeDensity}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Persistence Count:</span>
-                <span className="font-mono font-semibold">{liveDetections.some(d => d.class === "smoke") ? `${liveDetections.length * 3} frames` : "0 frames"}</span>
+                <span className="font-mono font-semibold">
+                  {liveDetections.some((d) => d.class === "smoke")
+                    ? `${liveDetections.length * 3} frames`
+                    : "0 frames"}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Spread Trend:</span>
-                <span className={cn(
-                  "font-semibold flex items-center gap-1 text-xs",
-                  liveSpreadTrend === "EXPANDING" && "text-red-500",
-                  liveSpreadTrend === "SHRINKING" && "text-green-500",
-                  liveSpreadTrend === "STABLE" && "text-muted-foreground",
-                  liveSpreadTrend === "CONTAINED" && "text-blue-500"
-                )}>{liveSpreadTrend}</span>
+                <span
+                  className={cn(
+                    "font-semibold flex items-center gap-1 text-xs",
+                    liveSpreadTrend === "EXPANDING" && "text-red-500",
+                    liveSpreadTrend === "SHRINKING" && "text-green-500",
+                    liveSpreadTrend === "STABLE" && "text-muted-foreground",
+                    liveSpreadTrend === "CONTAINED" && "text-blue-500",
+                  )}
+                >
+                  {liveSpreadTrend}
+                </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Fire growth:</span>
-                <span className="font-mono font-semibold text-xs">{liveGrowth > 0 ? `+${liveGrowth.toFixed(1)}%` : `${liveGrowth.toFixed(1)}%`}</span>
+                <span className="font-mono font-semibold text-xs">
+                  {liveGrowth > 0 ? `+${liveGrowth.toFixed(1)}%` : `${liveGrowth.toFixed(1)}%`}
+                </span>
               </div>
             </div>
           </div>
@@ -610,27 +720,32 @@ function LivePage() {
                   <div key={i} className="rounded-lg border border-border bg-muted/30 p-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        {d.class.toLowerCase() === "fire"
-                          ? <Flame className="h-4 w-4 text-[color:var(--fire)] animate-pulse" />
-                          : <Cloud className="h-4 w-4 text-[color:var(--smoke)]" />}
+                        {d.class.toLowerCase() === "fire" ? (
+                          <Flame className="h-4 w-4 text-[color:var(--fire)] animate-pulse" />
+                        ) : (
+                          <Cloud className="h-4 w-4 text-[color:var(--smoke)]" />
+                        )}
                         <span className="font-medium capitalize">{d.class}</span>
                       </div>
                       <span className="font-mono text-sm">{(d.confidence * 100).toFixed(0)}%</span>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                      <div 
-                        className="h-full rounded-full transition-all" 
-                        style={{ 
-                          width: `${d.confidence * 100}%`, 
-                          background: d.class.toLowerCase() === "fire" ? "var(--fire)" : "var(--smoke)" 
-                        }} 
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${d.confidence * 100}%`,
+                          background:
+                            d.class.toLowerCase() === "fire" ? "var(--fire)" : "var(--smoke)",
+                        }}
                       />
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="mt-4 py-6 text-center text-xs text-muted-foreground">No active detections in current frame.</div>
+              <div className="mt-4 py-6 text-center text-xs text-muted-foreground">
+                No active detections in current frame.
+              </div>
             )}
           </div>
         </aside>

@@ -90,7 +90,7 @@ class ConnectionManager:
 
     async def broadcast(self, message: dict):
         disconnected = []
-        for connection in self.active_connections:
+        for connection in list(self.active_connections):
             try:
                 await connection.send_json(message)
             except Exception:
@@ -231,7 +231,7 @@ def get_dashboard_analytics():
     return get_analytics()
 
 @app.post("/api/start-monitoring")
-def start_monitoring(camera_id: Optional[int] = Query(None), source: Optional[str] = None):
+async def start_monitoring(camera_id: Optional[int] = Query(None), source: Optional[str] = None):
     global camera_task
     if detector.is_monitoring:
         # If camera_id requested is different, stop current monitoring first
@@ -251,9 +251,10 @@ def start_monitoring(camera_id: Optional[int] = Query(None), source: Optional[st
         # File upload override
         detector.set_camera(0, "Uploaded Media", source)
     else:
-        # Default webcam
-        camera = get_camera_by_id(1) # Typically Kitchen / Webcam
-        if camera:
+        # Default webcam - dynamically select the first camera in the database
+        cameras_list = get_cameras()
+        if cameras_list:
+            camera = cameras_list[0]
             detector.set_camera(camera["id"], camera["name"], camera["source"])
             update_camera_status(camera["id"], "ACTIVE")
         else:
@@ -459,10 +460,22 @@ def get_captured_screenshots():
 
 # Streaming endpoint
 @app.get("/api/stream")
-async def get_stream():
-    if not detector.is_monitoring:
+async def get_stream(camera_id: Optional[int] = Query(None), cam_id: Optional[int] = Query(None)):
+    global camera_task
+    target_id = camera_id if camera_id is not None else cam_id
+    if target_id is not None:
+        if not detector.is_monitoring or detector.camera_id != target_id:
+            if detector.is_monitoring:
+                detector.stop_monitoring()
+                update_camera_status(detector.camera_id, "IDLE")
+            camera = get_camera_by_id(target_id)
+            if camera:
+                detector.set_camera(camera["id"], camera["name"], camera["source"])
+                update_camera_status(camera["id"], "ACTIVE")
+                camera_task = asyncio.create_task(run_camera_loop())
+                await asyncio.sleep(0.5)
+    elif not detector.is_monitoring:
         # Start automatically on stream request if inactive
-        global camera_task
         camera_task = asyncio.create_task(run_camera_loop())
         # Let's wait briefly for loop to spin up
         await asyncio.sleep(0.5)
@@ -505,7 +518,7 @@ def list_incidents():
                 risk_level as risk,
                 timestamp as startTime,
                 CASE 
-                    WHEN datetime(timestamp, '+5 minutes') > datetime('now') THEN NULL
+                    WHEN datetime(timestamp, '+5 minutes') > datetime('now', 'localtime') THEN NULL
                     WHEN risk_level = 'CRITICAL' THEN datetime(timestamp, '+15 minutes')
                     WHEN risk_level = 'DANGER' THEN datetime(timestamp, '+30 minutes')
                     ELSE datetime(timestamp, '+10 minutes')

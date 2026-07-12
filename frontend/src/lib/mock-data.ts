@@ -42,9 +42,10 @@ export const alerts: Alert[] = Array.from({ length: 28 }).map((_, i) => {
     date: d.toLocaleDateString(),
     time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     status: statuses[Math.floor(seed(i + 61) * statuses.length)],
-    thumbnail: type === "fire"
-      ? `https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70`
-      : `https://images.unsplash.com/photo-1561121290-c4f5b9c6a5fc?w=600&h=400&fit=crop&q=70`,
+    thumbnail:
+      type === "fire"
+        ? `https://images.unsplash.com/photo-1486915309851-b0cc1f8a0084?w=600&h=400&fit=crop&q=70`
+        : `https://images.unsplash.com/photo-1561121290-c4f5b9c6a5fc?w=600&h=400&fit=crop&q=70`,
   };
 });
 

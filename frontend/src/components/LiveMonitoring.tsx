@@ -1,5 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Camera, Flame, Cloud, Activity, Bell, ShieldAlert, CheckCircle2, CornerUpLeft, PlusCircle } from 'lucide-react';
+import { useEffect, useState } from "react";
+import {
+  Camera,
+  Flame,
+  Cloud,
+  Activity,
+  Bell,
+  ShieldAlert,
+  CheckCircle2,
+  CornerUpLeft,
+  PlusCircle,
+  Clock,
+} from "lucide-react";
 
 interface LiveMonitoringProps {
   roomId: number | string;
@@ -8,7 +19,7 @@ interface LiveMonitoringProps {
 }
 
 interface RiskData {
-  risk: 'SAFE' | 'WARNING' | 'DANGER' | 'CRITICAL';
+  risk: "SAFE" | "WARNING" | "DANGER" | "CRITICAL";
   severity: number;
   growth_rate: number;
   hazard_probability: number;
@@ -22,11 +33,11 @@ interface DetectionBox {
 
 export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps) {
   const [risk, setRisk] = useState<RiskData>({
-    risk: 'SAFE',
+    risk: "SAFE",
     severity: 0,
     growth_rate: 0,
     hazard_probability: 0,
-    recommendation: 'No hazards detected. Facility operating normally.',
+    recommendation: "No hazards detected. Facility operating normally.",
   });
 
   const [monitoring, setMonitoring] = useState(true);
@@ -40,11 +51,11 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
     const startMonitoring = async () => {
       try {
         await fetch(`http://localhost:8000/api/start-monitoring?camera_id=${roomId}`, {
-          method: 'POST',
+          method: "POST",
         });
         setMonitoring(true);
       } catch (err) {
-        console.error('Error starting live camera monitoring:', err);
+        console.error("Error starting live camera monitoring:", err);
         setMonitoring(false);
       }
     };
@@ -52,25 +63,25 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
     startMonitoring();
 
     // Connect to PredictSafe Real-Time WebSocket Channel
-    const ws = new WebSocket('ws://localhost:8000/api/ws');
-    
+    const ws = new WebSocket("ws://localhost:8000/api/ws");
+
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.event === 'detection_update') {
+        if (data.event === "detection_update") {
           const liveData = data.data;
-          
+
           // Verify if telemetry update matches our current room
           if (String(liveData.camera_id) === String(roomId)) {
             setRisk({
-              risk: liveData.risk || 'SAFE',
+              risk: liveData.risk || "SAFE",
               severity: liveData.severity || 0,
               growth_rate: liveData.growth_rate || 0,
               hazard_probability: liveData.hazard_probability || liveData.severity || 0,
               recommendation: generateRecommendation(liveData),
             });
             setDetections(liveData.detections || []);
-            setDetectionHistory(prev => [
+            setDetectionHistory((prev) => [
               { type: liveData.risk, time: new Date().toLocaleTimeString() },
               ...prev.slice(0, 4),
             ]);
@@ -79,7 +90,7 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
           }
         }
       } catch (e) {
-        console.error('WebSocket error on LiveMonitoring:', e);
+        console.error("WebSocket error on LiveMonitoring:", e);
       }
     };
 
@@ -88,44 +99,49 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
     };
   }, [roomId]);
 
-  function generateRecommendation(data: any): string {
-    if (data.risk === 'CRITICAL') {
-      return '🚨 CRITICAL ALERT: Evacuate immediately. Fire department notified automatically.';
-    } else if (data.risk === 'DANGER') {
-      return '⚠️ DANGER: Rapid fire growth detected. Prepare evacuation procedures.';
-    } else if (data.risk === 'WARNING') {
-      return '⚠️ WARNING: Smoke or minor fire detected. Increase monitoring.';
+  function generateRecommendation(data: { risk: string }): string {
+    if (data.risk === "CRITICAL") {
+      return "🚨 CRITICAL ALERT: Evacuate immediately. Fire department notified automatically.";
+    } else if (data.risk === "DANGER") {
+      return "⚠️ DANGER: Rapid fire growth detected. Prepare evacuation procedures.";
+    } else if (data.risk === "WARNING") {
+      return "⚠️ WARNING: Smoke or minor fire detected. Increase monitoring.";
     }
-    return '✓ SAFE: No hazards detected. Facility operating normally.';
+    return "✓ SAFE: No hazards detected. Facility operating normally.";
   }
 
   const getRiskColor = (riskLevel: string): string => {
     const colors: Record<string, string> = {
-      'SAFE': '#4CAF50',
-      'WARNING': '#FF9800',
-      'DANGER': '#F44336',
-      'CRITICAL': '#8B0000',
+      SAFE: "#4CAF50",
+      WARNING: "#FF9800",
+      DANGER: "#F44336",
+      CRITICAL: "#8B0000",
     };
-    return colors[riskLevel] || '#999';
+    return colors[riskLevel] || "#999";
   };
 
   const getRiskBg = (riskLevel: string): string => {
     const bgs: Record<string, string> = {
-      'SAFE': 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20',
-      'WARNING': 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20',
-      'DANGER': 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20',
-      'CRITICAL': 'bg-red-950/20 text-red-500 border-red-900/40 animate-pulse',
+      SAFE: "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20",
+      WARNING: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20",
+      DANGER: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
+      CRITICAL: "bg-red-950/20 text-red-500 border-red-900/40 animate-pulse",
     };
-    return bgs[riskLevel] || 'bg-muted text-muted-foreground';
+    return bgs[riskLevel] || "bg-muted text-muted-foreground";
   };
 
   const getRiskIcon = (riskLevel: string) => {
     switch (riskLevel) {
-      case 'SAFE': return <CheckCircle2 className="h-5 w-5 text-[#4CAF50]" />;
-      case 'WARNING': return <Bell className="h-5 w-5 text-[#FF9800]" />;
-      case 'DANGER': return <ShieldAlert className="h-5 w-5 text-[#F44336]" />;
-      case 'CRITICAL': return <Flame className="h-5 w-5 text-[#8B0000] animate-pulse" />;
-      default: return <Camera className="h-5 w-5" />;
+      case "SAFE":
+        return <CheckCircle2 className="h-5 w-5 text-[#4CAF50]" />;
+      case "WARNING":
+        return <Bell className="h-5 w-5 text-[#FF9800]" />;
+      case "DANGER":
+        return <ShieldAlert className="h-5 w-5 text-[#F44336]" />;
+      case "CRITICAL":
+        return <Flame className="h-5 w-5 text-[#8B0000] animate-pulse" />;
+      default:
+        return <Camera className="h-5 w-5" />;
     }
   };
 
@@ -149,7 +165,9 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">📹 LIVE: {roomName}</h1>
-            <p className="text-xs text-muted-foreground">Real-time YOLOv8 active neural feed & environmental analytics.</p>
+            <p className="text-xs text-muted-foreground">
+              Real-time YOLOv8 active neural feed & environmental analytics.
+            </p>
           </div>
         </div>
         <button
@@ -167,7 +185,9 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
         <div className="lg:col-span-2 overflow-hidden rounded-2xl border border-border bg-card shadow-card flex flex-col justify-between">
           <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${monitoring ? "bg-red-600 text-white animate-pulse" : "bg-muted text-muted-foreground"}`}>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${monitoring ? "bg-red-600 text-white animate-pulse" : "bg-muted text-muted-foreground"}`}
+              >
                 {monitoring ? "LIVE FEED" : "OFFLINE"}
               </span>
               <span className="text-sm font-medium">{roomName} Main Camera</span>
@@ -186,7 +206,7 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
                 alt="Live AI Stream"
                 className="h-full w-full object-cover"
                 onError={(e) => {
-                  console.error('Failed to load stream');
+                  console.error("Failed to load stream");
                 }}
               />
             ) : (
@@ -194,7 +214,9 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
                 <div>
                   <Camera className="mx-auto h-12 w-12 text-muted-foreground opacity-50" />
                   <h3 className="mt-4 font-semibold text-lg text-white">Camera Stream Inactive</h3>
-                  <p className="mt-1 text-sm text-slate-400">Failed to connect to backend feed source.</p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Failed to connect to backend feed source.
+                  </p>
                 </div>
               </div>
             )}
@@ -203,21 +225,29 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
           {/* Controls Bar */}
           <div className="flex items-center justify-between border-t border-border p-4 bg-muted/20">
             <div className="flex items-center gap-2">
-              <span className={`h-2.5 w-2.5 rounded-full ${monitoring ? "bg-red-500 animate-pulse" : "bg-muted"}`} />
-              <span className="text-xs text-muted-foreground">Surveillance loop status: **{monitoring ? "CONNECTED" : "STOPPED"}**</span>
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${monitoring ? "bg-red-500 animate-pulse" : "bg-muted"}`}
+              />
+              <span className="text-xs text-muted-foreground">
+                Surveillance loop status: **{monitoring ? "CONNECTED" : "STOPPED"}**
+              </span>
             </div>
-            <div className="text-xs font-semibold text-muted-foreground font-mono">YOLOv8n Neural Core</div>
+            <div className="text-xs font-semibold text-muted-foreground font-mono">
+              YOLOv8n Neural Core
+            </div>
           </div>
         </div>
 
         {/* Right: Status Panel */}
         <div className="space-y-6 flex flex-col">
           {/* Risk Card */}
-          <div 
+          <div
             className="rounded-2xl border bg-card p-6 shadow-card"
             style={{ borderLeft: `6px solid ${getRiskColor(risk.risk)}` }}
           >
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">CURRENT ROOM THREAT</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              CURRENT ROOM THREAT
+            </span>
             <div className="flex items-center justify-between mt-2 mb-4">
               <h2 className="text-3xl font-extrabold" style={{ color: getRiskColor(risk.risk) }}>
                 {risk.risk}
@@ -235,7 +265,11 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
               </div>
               <div>
                 <span className="text-xs text-muted-foreground">Spread Growth</span>
-                <p className="text-lg font-bold font-mono mt-0.5">{risk.growth_rate > 0 ? `+${risk.growth_rate.toFixed(1)}%` : `${risk.growth_rate.toFixed(1)}%`}</p>
+                <p className="text-lg font-bold font-mono mt-0.5">
+                  {risk.growth_rate > 0
+                    ? `+${risk.growth_rate.toFixed(1)}%`
+                    : `${risk.growth_rate.toFixed(1)}%`}
+                </p>
               </div>
               <div>
                 <span className="text-xs text-muted-foreground">Hazard Prob.</span>
@@ -243,7 +277,9 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
               </div>
               <div>
                 <span className="text-xs text-muted-foreground">Camera Status</span>
-                <p className={`text-lg font-bold mt-0.5 ${monitoring ? "text-green-500" : "text-muted-foreground"}`}>
+                <p
+                  className={`text-lg font-bold mt-0.5 ${monitoring ? "text-green-500" : "text-muted-foreground"}`}
+                >
                   {monitoring ? "ONLINE" : "OFFLINE"}
                 </p>
               </div>
@@ -284,16 +320,21 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
               {detections.length > 0 ? (
                 <div className="space-y-2">
                   {detections.map((d, i) => (
-                    <div key={i} className="flex items-center justify-between rounded-lg border border-border bg-muted/40 p-2 text-xs">
+                    <div
+                      key={i}
+                      className="flex items-center justify-between rounded-lg border border-border bg-muted/40 p-2 text-xs"
+                    >
                       <div className="flex items-center gap-2">
-                        {d.class.toLowerCase() === 'fire' ? (
+                        {d.class.toLowerCase() === "fire" ? (
                           <Flame className="h-3.5 w-3.5 text-red-500" />
                         ) : (
                           <Cloud className="h-3.5 w-3.5 text-sky-500" />
                         )}
                         <span className="font-semibold capitalize">{d.class} detected</span>
                       </div>
-                      <span className="font-mono text-[10px] font-semibold">{(d.confidence * 100).toFixed(0)}%</span>
+                      <span className="font-mono text-[10px] font-semibold">
+                        {(d.confidence * 100).toFixed(0)}%
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -311,9 +352,19 @@ export function LiveMonitoring({ roomId, roomName, onBack }: LiveMonitoringProps
               {detectionHistory.length > 0 ? (
                 <div className="space-y-2">
                   {detectionHistory.map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-2 text-xs">
-                      <span className="font-semibold capitalize" style={{ color: getRiskColor(item.type) }}>{item.type} status</span>
-                      <span className="font-mono text-[10px] text-muted-foreground">{item.time}</span>
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-2 text-xs"
+                    >
+                      <span
+                        className="font-semibold capitalize"
+                        style={{ color: getRiskColor(item.type) }}
+                      >
+                        {item.type} status
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {item.time}
+                      </span>
                     </div>
                   ))}
                 </div>

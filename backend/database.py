@@ -450,9 +450,12 @@ def get_analytics():
     """)
     peak_row = cursor.fetchone()
     peak_hour = "N/A"
-    if peak_row:
-        hr = int(peak_row['hr'])
-        peak_hour = f"{hr:02d}:00 – {(hr+2)%24:02d}:00"
+    if peak_row and peak_row['hr'] is not None:
+        try:
+            hr = int(peak_row['hr'])
+            peak_hour = f"{hr:02d}:00 – {(hr+2)%24:02d}:00"
+        except ValueError:
+            pass
         
     # 4. Hourly Distribution (by 24h)
     hourly_stats = []

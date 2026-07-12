@@ -53,7 +53,7 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.02 30);
 
-  --primary: oklch(0.62 0.22 28);          /* fire red */
+  --primary: oklch(0.62 0.22 28); /* fire red */
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.96 0.01 60);
   --secondary-foreground: oklch(0.2 0.02 30);
@@ -112,11 +112,13 @@
 }
 
 @layer base {
-  * { border-color: var(--color-border); }
+  * {
+    border-color: var(--color-border);
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
-    font-feature-settings: "cv02","cv03","cv04","cv11";
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 
@@ -139,20 +141,45 @@
 }
 
 @keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 oklch(0.62 0.22 28 / 0.6); }
-  70% { box-shadow: 0 0 0 12px oklch(0.62 0.22 28 / 0); }
-  100% { box-shadow: 0 0 0 0 oklch(0.62 0.22 28 / 0); }
+  0% {
+    box-shadow: 0 0 0 0 oklch(0.62 0.22 28 / 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 12px oklch(0.62 0.22 28 / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 oklch(0.62 0.22 28 / 0);
+  }
 }
-@utility pulse-ring { animation: pulse-ring 1.6s cubic-bezier(0.4,0,0.6,1) infinite; }
+@utility pulse-ring {
+  animation: pulse-ring 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
 
 @keyframes flame-flicker {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.85; transform: scale(1.05); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
 }
-@utility flame-flicker { animation: flame-flicker 2s ease-in-out infinite; }
+@utility flame-flicker {
+  animation: flame-flicker 2s ease-in-out infinite;
+}
 
 @keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
-@utility animate-fade-in-up { animation: fade-in-up 0.4s ease-out both; }
+@utility animate-fade-in-up {
+  animation: fade-in-up 0.4s ease-out both;
+}
